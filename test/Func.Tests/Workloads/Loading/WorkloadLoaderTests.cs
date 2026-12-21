@@ -93,7 +93,7 @@ public class WorkloadLoaderTests
 
         ex.Message.Should().Contain("targets runtime identifier 'win-x64'");
         ex.Message.Should().Contain("this machine uses 'linux-x64'");
-        ex.Message.Should().Contain("func workload update Fixture.Pointer");
+        ex.Message.Should().Contain("azfunc workload update Fixture.Pointer");
         ex.InnerException.Should().BeOfType<InvalidWorkloadException>();
     }
 
@@ -111,7 +111,7 @@ public class WorkloadLoaderTests
         InvalidWorkloadException ex = FluentActions.Invoking(() => loader.Load([entry]))
             .Should().ThrowExactly<InvalidWorkloadException>().Which;
 
-        ex.Message.Should().NotContain("func workload update");
+        ex.Message.Should().NotContain("azfunc workload update");
         ex.InnerException.Should().BeNull();
     }
 

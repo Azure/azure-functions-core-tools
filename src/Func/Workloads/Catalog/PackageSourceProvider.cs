@@ -37,7 +37,7 @@ internal sealed class PackageSourceProvider(IOptions<WorkloadCatalogOptions> opt
     {
         // Only http(s) V3 NuGet feeds are supported as workload sources.
         // To install from a local .nupkg, pass the file path positionally to
-        // 'func workload install' instead of pointing --source at a folder.
+        // 'azfunc workload install' instead of pointing --source at a folder.
         if (Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
             && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
         {

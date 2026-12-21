@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -44,7 +45,7 @@ internal sealed class SetupFeatureResolver(
             IReadOnlyList<StackPackage> packages = await GetPackagesAsync([value], options, byRuntime, cancellationToken);
             string source = byRuntime ? ProjectStackSettings.WorkerRuntimeSource : ProjectStackSettings.StackSource;
             StackPackage selected = FindUnique(packages, value, byRuntime)
-                ?? throw new SetupConfigurationException($"No stack matches {source} '{value}'. Run 'func workload search --stack' to discover stacks.");
+                ?? throw new SetupConfigurationException($"No stack matches {source} '{value}'. Run '{Constants.CliName} workload search --stack' to discover stacks.");
             return await BuildPlanAsync([selected.Stack.Identifier], packages, options, allowWorkerOnly: false, hostRuntime, cancellationToken);
         }
 
@@ -60,7 +61,7 @@ internal sealed class SetupFeatureResolver(
         {
             _interaction.WriteHint(
                 "No language stack was selected. Setup targets only the host and extension bundle. "
-                + "For language-specific setup, run `func setup --yes --features <stack>`.");
+                + $"For language-specific setup, run `{Constants.CliName} setup --yes --features <stack>`.");
         }
 
         return await BuildPlanAsync(["runtime"], [], options, allowWorkerOnly: false, workerRuntime: null, cancellationToken);
@@ -116,7 +117,7 @@ internal sealed class SetupFeatureResolver(
         if (installed.Count > 0)
         {
             _interaction.WriteBlankLine();
-            _interaction.WriteLine(l => l.Muted("Already installed (use `func workload uninstall <name>` to remove):"));
+            _interaction.WriteLine(l => l.Muted($"Already installed (use `{Constants.CliName} workload uninstall <name>` to remove):"));
             foreach (string label in installed)
             {
                 _interaction.WriteLine(l => l.Muted($"   [✓] {label}"));
@@ -129,7 +130,7 @@ internal sealed class SetupFeatureResolver(
         {
             if (installed.Count == 0)
             {
-                throw new SetupConfigurationException("No stacks with a setup recipe were found. Run 'func workload search --stack' to find individual packages.");
+                throw new SetupConfigurationException($"No stacks with a setup recipe were found. Run '{Constants.CliName} workload search --stack' to find individual packages.");
             }
 
             return null;
@@ -165,7 +166,7 @@ internal sealed class SetupFeatureResolver(
                 if (!allowWorkerOnly || SetupDependency.SupportsStack(name)
                     || packages.Any(p => string.Equals(p.Stack.WorkerRuntime, name, StringComparison.OrdinalIgnoreCase)))
                 {
-                    throw new SetupConfigurationException($"No stack has the ID '{name}'. Use a stack ID from 'func workload search --stack'.");
+                    throw new SetupConfigurationException($"No stack has the ID '{name}'. Use a stack ID from '{Constants.CliName} workload search --stack'.");
                 }
 
                 // This path is intentionally available for standalone workers that do
@@ -235,7 +236,7 @@ internal sealed class SetupFeatureResolver(
     }
 
     private static string NoRecipeMessage(StackPackage package)
-        => $"No full setup recipe is available for stack '{package.Stack.Identifier}'. Install its workload with 'func workload install {package.PackageId} --exact --version {package.Version.ToNormalizedString()}'.";
+        => $"No full setup recipe is available for stack '{package.Stack.Identifier}'. Install its workload with '{Constants.CliName} workload install {package.PackageId} --exact --version {package.Version.ToNormalizedString()}'.";
 
     private static bool IsCoreFeature(string name)
         => string.Equals(name, "host", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "runtime", StringComparison.OrdinalIgnoreCase);
@@ -245,7 +246,7 @@ internal sealed class SetupFeatureResolver(
         string value = SetupRuntimes.NullIfWhiteSpace(feature) ?? throw new SetupConfigurationException("Setup feature names cannot be empty.");
         if (SetupFeatureCatalog.IsUnsupportedLegacyFeature(value))
         {
-            throw new SetupConfigurationException($"The '{value}' feature is not supported. Use a stack ID from 'func workload search --stack'.");
+            throw new SetupConfigurationException($"The '{value}' feature is not supported. Use a stack ID from '{Constants.CliName} workload search --stack'.");
         }
 
         return value;

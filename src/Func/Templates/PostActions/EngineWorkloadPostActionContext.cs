@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.Extensions.Configuration;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge.Template;
@@ -15,7 +16,7 @@ namespace Azure.Functions.Cli.Templates.PostActions;
 internal sealed class EngineWorkloadPostActionContext(EnginePostActionContext context, IFunctionsReporter reporter)
     : PostActionContext(
         CreateAction(context.Action),
-        CreateOutputs(context.CreationResult),
+        CreateOutputs(context.CreationResult, GetFileSystem(context.Environment)),
         CreateConfiguration(context.Environment),
         reporter ?? throw new ArgumentNullException(nameof(reporter)))
 {
@@ -39,12 +40,20 @@ internal sealed class EngineWorkloadPostActionContext(EnginePostActionContext co
             action.ContinueOnError);
     }
 
-    private static PostActionOutputs CreateOutputs(ITemplateCreationResult result)
+    // Post actions must write through the engine's file system so that a virtualized host is never bypassed.
+    private static IO.IFileSystem GetFileSystem(IEngineEnvironmentSettings engine)
+        => engine.Host.FileSystem is TemplateEngineFileSystem fileSystem
+            ? fileSystem.FileSystem
+            : throw new InvalidOperationException(
+                $"Post actions require the template engine host to use '{nameof(TemplateEngineFileSystem)}'.");
+
+    private static PostActionOutputs CreateOutputs(ITemplateCreationResult result, IO.IFileSystem fileSystem)
     {
-        string[] primaryOutputs = [.. result.CreationResult!.PrimaryOutputs.Select(output => NormalizePath(output.Path))];
+        IO.IDirectory outputDirectory = fileSystem.GetDirectory(result.OutputBaseDirectory!);
+        IO.IFile[] primaryOutputs = [.. result.CreationResult!.PrimaryOutputs.Select(output => outputDirectory.GetFile(output.Path))];
         var effects = (ICreationEffects2)result.CreationEffects!;
         TemplateFileChange[] fileChanges = effects.FileChanges?.Select(CreateFileChange).ToArray() ?? [];
-        return new PostActionOutputs(result.OutputBaseDirectory!, primaryOutputs, new TemplateFileChangeList(fileChanges));
+        return new PostActionOutputs(outputDirectory, primaryOutputs, new TemplateFileChangeList(fileChanges));
     }
 
     private static TemplateFileChange CreateFileChange(IFileChange2 change)

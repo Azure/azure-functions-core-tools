@@ -5,13 +5,13 @@ namespace Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 
 /// <summary>
 /// Wires the classifier, probe, locator, Docker probe, launcher, and managed
-/// paths into the single decision the <c>func start</c> pipeline needs:
+/// paths into the single decision the <c>azfunc start</c> pipeline needs:
 /// "is Azurite ready, and if not, can I make it ready?". See §8.1.
 /// </summary>
 internal interface IManagedAzuriteOrchestrator
 {
     /// <summary>
-    /// Resolves Azurite for one <c>func start</c> invocation. Reports concise
+    /// Resolves Azurite for one <c>azfunc start</c> invocation. Reports concise
     /// human-readable sub-status messages through <paramref name="progress"/>
     /// at each phase transition (classifying, probing endpoints, looking up
     /// the executable, checking Docker, launching, waiting for readiness) so

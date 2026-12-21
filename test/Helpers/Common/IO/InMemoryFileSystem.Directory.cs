@@ -21,7 +21,15 @@ public sealed partial class InMemoryFileSystem
 
         public bool Exists => _fileSystem._inner.Directory.Exists(FullName);
 
-        public DateTime LastWriteTimeUtc => _fileSystem._inner.Directory.GetLastWriteTimeUtc(FullName);
+        public DateTime LastWriteTimeUtc
+        {
+            get => _fileSystem._inner.Directory.GetLastWriteTimeUtc(FullName);
+            set
+            {
+                ThrowIfMissing();
+                _fileSystem._inner.Directory.SetLastWriteTimeUtc(FullName, value);
+            }
+        }
 
         public FileAttributes Attributes
         {

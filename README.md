@@ -25,11 +25,15 @@ irm https://aka.ms/func-cli/install.ps1 | iex
 curl -sSL https://aka.ms/func-cli/install.sh | bash
 ```
 
-Both scripts auto-detect your OS and architecture, download the latest 5.x release from GitHub, and install to `~/.azure-functions`.
+Both scripts auto-detect your OS and architecture, download the latest 5.x release from the Azure Functions CDN, and install to `~/.azure-functions`.
 
-> v5 is currently pre-release only. Add `--prerelease` / `-Prerelease` (see below) until the first stable 5.x ships.
+> By default the installers resolve the latest stable 5.x release. Add `-Prerelease` / `--prerelease` (see below) to include pre-releases.
 
-If a v4 `func` is already on PATH (e.g., from npm), the installer leaves it as the default and installs a `func5` wrapper alongside so you can run v5 side-by-side without breaking v4.
+Run **`azfunc`** for v5. The standalone installers leave the Core Tools v4 `func` command alone and no longer create a `func5` wrapper. The npm packages also provide `azfun` and `azurefunctions`.
+
+If you installed an earlier v5 preview as `func`, rerun the installer or update through your package manager. Replace `func` or `func5` with `azfunc` in scripts that target v5, including the `start` script in existing Node.js projects. Your `.func` project configuration and `FUNC_CLI_*` environment variables stay the same.
+
+To install a preview that shipped as `func`, use that release's installer. `azfunc update` only installs releases that ship `azfunc`.
 
 ### Options
 
@@ -47,13 +51,13 @@ The Bash script also still honours the legacy environment variables (`VERSION`, 
 
 ### Unattended install
 
-To chain commands after the installer (e.g., in CI pipelines or Dockerfiles), source the updated PATH and then run `func` directly:
+To chain commands after the installer (e.g., in CI pipelines or Dockerfiles), source the updated PATH and then run `azfunc` directly:
 
 **PowerShell:**
 
 ```powershell
 iex "& { $(irm https://aka.ms/func-cli/install.ps1) }"
-func workload install dotnet
+azfunc workload install dotnet
 ```
 
 **Bash:**
@@ -61,36 +65,42 @@ func workload install dotnet
 ```bash
 curl -sSL https://aka.ms/func-cli/install.sh | bash
 source ~/.bashrc
-func workload install node
+azfunc workload install node
 ```
 
-The install script adds `~/.azure-functions` to your PATH automatically. In PowerShell, the current session is updated immediately. In Bash, you need to `source` your shell profile to pick up the change before running `func`.
+The install script adds `~/.azure-functions` to your PATH automatically. On Windows, PowerShell updates the current session immediately. On macOS and Linux, source your shell profile or open a new terminal before running `azfunc`.
 
-In GitHub Actions, the installer also appends the install dir to `$GITHUB_PATH`, so `func` is on PATH in subsequent steps without needing to source anything.
+In GitHub Actions, the installer also appends the install dir to `$GITHUB_PATH`, so `azfunc` is on PATH in subsequent steps without needing to source anything.
 
 ## Usage
 
 ```bash
-func <command> [arguments] [options]
+azfunc <command> [arguments] [options]
 ```
 
 | Command | Description |
 |---------|-------------|
-| `func init [template-name] [--output <path>]` | Initialize a new Azure Functions project |
-| `func new [template] [--output <path>]` | Add a function to an existing Functions project |
-| `func run [path]` | Start the Functions host locally (alias: `func start`) |
-| `func workload install <id>` | Install a language workload |
-| `func workload list` | List installed workloads |
-| `func version` | Display version information |
-| `func help [command]` | Display help for a command |
+| `azfunc new app [--output <path>]` | Create, adopt, or repair a Functions project |
+| `azfunc new [template] [--output <path>]` | Add a function or create a project from a named template |
+| `azfunc new list` | List installed templates |
+| `azfunc run [path]` | Start the Functions host locally (alias: `azfunc start`) |
+| `azfunc workload install <id>` | Install a language workload |
+| `azfunc workload list` | List installed workloads |
+| `azfunc version` | Display version information |
+| `azfunc help [command]` | Display help for a command |
 
-`func init` uses the current directory unless `--output` (or `-o`) specifies a
-destination. A positional argument selects an installed template by short name,
-so replace the former `func init my-app` directory syntax with
-`func init --output my-app`. For a fresh scaffold, point `--output` at a new
-or empty directory.
+Use `azfunc new app --output my-app` to scaffold with the default template for
+the selected language. `--language` (`-l`) selects an installed language;
+use `--stack` if more than one installed stack supports it. Without `--output`
+(`-o`), creation targets the current directory. Inside an initialized project,
+`azfunc new <template>` creates an item. It finds the nearest `.func/config.json`
+at or above the output directory and can create a missing subdirectory after
+preflight succeeds. To use a named project template, target a new or empty
+directory outside an initialized project. Use `azfunc new create <template>` if
+the name matches a subcommand such as `app` or `list`. Add `--help` after a
+template name to see its options and examples without creating files.
 
-`func run` uses a full-screen log dashboard in supported interactive terminals.
+`azfunc run` uses a full-screen log dashboard in supported interactive terminals.
 Scroll with the mouse or keyboard, drag to select logs, and press Ctrl+C to copy
 a selection or stop the host when nothing is selected. Use `--no-tui` for
 streaming text or `--format=json` for NDJSON. See
@@ -100,17 +110,14 @@ clipboard behavior, and terminal compatibility.
 ## Architecture
 
 The Template Engine infrastructure is implemented under `src/Func/Templates/Engine` using `Microsoft.TemplateEngine`.
-`func new` filters installed item templates by the project's effective language and checks the selected template's
+`azfunc new` filters installed item templates by the project's effective language and checks the selected template's
 native constraints against attributes read from the current project files. Only `Allowed` proceeds to option binding
-and native preflight; a refused template writes no project files, including with `--force`.
-`func new` reads these attributes once, before it selects a template. If the stack can't read them (for example, from a
-malformed `package.json`) or returns an invalid attribute, `func new` exits 1 before selecting any template, including
-templates without constraints, and writes nothing, as `func init` stops before it runs a template.
+and native preflight; a refused template writes no project files. Creation does not support `--force`.
+`azfunc new` reads these attributes once, before it selects a template. If the stack can't read them (for example, from a
+malformed `package.json`) or returns an invalid attribute, `azfunc new` exits 1 before selecting any template, including
+templates without constraints, and writes nothing.
 
-`func new --list` remains unavailable. `func new` skips first-run setup and fails without modifying a directory that is
-not a recognized Functions project.
-
-`func init`, setup, and Functions runtime execution remain available.
+Item creation requires an initialized Functions project. Use `azfunc new app` first to initialize or adopt a project.
 
 The v5 CLI is a ground-up rebuild using:
 
@@ -176,7 +183,7 @@ dotnet run --project src/Func -- <command> [args]
 
 # Option 2 — add to PATH
 export PATH="$PATH:$(pwd)/out/bin/Func/debug"
-func <command>
+azfunc <command>
 ```
 
 ### Package as a .NET tool
@@ -186,7 +193,7 @@ From the repository root, build and install the tool from the local package outp
 ```bash
 dotnet pack src/Func/Func.csproj -c Release -p:PackFuncAsTool=true
 dotnet tool install --global Azure.Functions.Cli --source ./out/pkg/release --prerelease
-func --version
+azfunc --version
 ```
 
 Packing produces an `Azure.Functions.Cli` pointer package and one self-contained
@@ -197,13 +204,13 @@ before the pointer. Update a global tool installation with
 
 ### Set Up Language Workloads
 
-`func setup` installs the host and the selected language's stack and worker workloads,
+`azfunc setup` installs the host and the selected language's stack and worker workloads,
 plus templates and extension bundles where applicable. Supported stacks are `dotnet`,
 `node`, `python`, `go`, `java`, and `powershell`. For example:
 
 ```bash
-func setup --features java --yes
-func setup --features powershell --yes
+azfunc setup --features java --yes
+azfunc setup --features powershell --yes
 ```
 
 In an existing project, setup uses its configured runtime when `--features` is omitted.
@@ -211,7 +218,7 @@ The interactive picker shows friendly names such as `.NET` and `Node.js`; the
 "Already installed" list also shows stack identifiers, for example `node (Node.js)`.
 Command-line arguments and configuration continue to use stack identifiers such as
 `dotnet` and `node`.
-`func setup --check` checks the same dependencies without installing them and returns
+`azfunc setup --check` checks the same dependencies without installing them and returns
 a nonzero exit code when a required stack workload is missing.
 
 ### Run Locally with Workloads
@@ -224,7 +231,7 @@ dotnet build src/Workloads/Stacks/Node/Workloads.Node.csproj \
  -t:DeployForDebug -p:FuncCliEnsureWorkloadInstalled=true
 ```
 
-That packs the workload, runs func workload install against `./.debug-workloads/`, and drops the freshly built DLL+PDB into the install dir.
+That packs the workload, runs `azfunc workload install` against `./.debug-workloads/`, and drops the freshly built DLL+PDB into the install dir.
 
 Inner loop (after editing workload source, no re-install, no pack):
 
@@ -238,7 +245,7 @@ Run the CLI against that home:
 
 ```bash
 export FUNC_CLI_WORKLOADS_HOME="$PWD/.debug-workloads"
-./out/bin/Func/debug/func <args>
+./out/bin/Func/debug/azfunc <args>
 ```
 
 #### One-shot script
@@ -248,7 +255,7 @@ export FUNC_CLI_WORKLOADS_HOME="$PWD/.debug-workloads"
 ```bash
 pwsh ./eng/scripts/debug-workloads.ps1                  # all workloads
 pwsh ./eng/scripts/debug-workloads.ps1 -Project Node    # just one
-pwsh ./eng/scripts/debug-workloads.ps1 -Feature node    # everything `func setup --features node` installs
+pwsh ./eng/scripts/debug-workloads.ps1 -Feature node    # everything `azfunc setup --features node` installs
 pwsh ./eng/scripts/debug-workloads.ps1 -Clean           # wipe + reinstall
 ```
 
@@ -260,13 +267,13 @@ Inner loop with the script (sub-second, copy-only):
 pwsh ./eng/scripts/debug-workloads.ps1 -Project Node -SkipFuncBuild
 ```
 
-Reach for the `build-workloads` skill instead when what you're testing is `func workload install` itself (feed resolution, manifest behaviour, etc.). Otherwise the script above is faster because it skips the NuGet feed.
+Reach for the `build-workloads` skill instead when what you're testing is `azfunc workload install` itself (feed resolution, manifest behaviour, etc.). Otherwise the script above is faster because it skips the NuGet feed.
 
 ### Publish a Self-Contained Build
 
 ```bash
 dotnet publish src/Func/Func.csproj -c Release -r osx-arm64
-./out/pub/Func/release_osx-arm64/func --version
+./out/pub/Func/release_osx-arm64/azfunc --version
 ```
 
 Common runtime identifiers: `osx-arm64`, `osx-x64`, `linux-x64`, `win-x64`
@@ -280,7 +287,7 @@ Common runtime identifiers: `osx-arm64`, `osx-x64`, `linux-x64`, `win-x64`
 
 ## Documentation
 
-- [Templates Architecture](docs/templates/README.md) — proposed design for `func init` and `func new`, document status and review gates; not implementation approval.
+- [Templates Architecture](docs/templates/README.md) — template design, document status, and review gates.
 - [Code and test Azure Functions locally](https://docs.microsoft.com/azure/azure-functions/functions-run-local)
 - [Contributing Guide](CONTRIBUTING.md)
 - [Design proposals](proposed/)

@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
-using System.CommandLine.Invocation;
 using System.CommandLine.Parsing;
 using System.Globalization;
 using Azure.Functions.Cli.Commands.Start.Azurite;
@@ -25,8 +24,8 @@ using Microsoft.Extensions.Options;
 namespace Azure.Functions.Cli.Commands;
 
 /// <summary>
-/// Launches the Azure Functions host runtime via 'func run' (also aliased
-/// as 'func start' for backward compatibility).
+/// Launches the Azure Functions host runtime via 'azfunc run' (also aliased
+/// as 'azfunc start' for backward compatibility).
 /// </summary>
 internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 {
@@ -384,7 +383,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
     private static string BuildAzuriteResetGuidance(AzuriteManagedPaths paths)
         => $"Managed Azurite returned a 500 (Internal Server Error), which usually means its data directory is "
-            + $"corrupted or in a bad state. Delete '{paths.DataDirectory}' to reset Azurite, then run 'func run' again. "
+            + $"corrupted or in a bad state. Delete '{paths.DataDirectory}' to reset Azurite, then run '{Constants.CliName} run' again. "
             + $"Azurite debug log: '{paths.LogFilePath}'.";
 
     private static string BuildHostFailureMessage(HostLogEntry failure)
@@ -524,7 +523,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
     // Every run format stops the host, workers and managed Azurite before returning, so it needs the whole shutdown,
     // not the parser's two-second limit. The bounded host and Azurite stop timeouts keep the wait finite.
     internal override bool OwnsProcessTermination(ParseResult parseResult)
-        => parseResult.Action is AsynchronousCommandLineAction && parseResult.Errors.Count == 0;
+        => ReferenceEquals(parseResult.Action, Action) && parseResult.Errors.Count == 0;
 
     private OutputMode ResolveOutputMode(ParseResult parseResult)
     {

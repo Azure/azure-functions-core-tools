@@ -48,9 +48,7 @@ AppDomain.CurrentDomain.ProcessExit += (_, _) => interrupts.RestoreTerminal();
 // Leave advisories disabled until the parsed command establishes its output contract.
 Task<string?> versionCheckTask = Task.FromResult<string?>(null);
 bool allowAdvisories = false;
-bool newJson = false;
-bool newJsonResultWritten = false;
-string? newJsonError = null;
+string? jsonError = null;
 bool jsonOutput = false;
 bool reservesStandardOutput = false;
 
@@ -80,7 +78,6 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         var selectedCommand = commandParseResult.CommandResult.Command as FuncCliCommand;
         jsonOutput = selectedCommand?.WritesJsonOutput(commandParseResult) is true;
         reservesStandardOutput = selectedCommand?.ReservesStandardOutput(commandParseResult) is true;
-        newJson = commandParseResult.CommandResult.Command is NewCommand && reservesStandardOutput;
         if (reservesStandardOutput)
         {
             interaction.RedirectTextToStandardError();
@@ -131,15 +128,15 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     {
         // SIGINT — not a failure to record on the activity.
         exitCode = 130;
-        newJsonError = "The operation was cancelled.";
+        jsonError = "The operation was cancelled.";
     }
     catch (GracefulException ex)
     {
         activity?.Fail(ex);
         interaction.WriteError(ex.Message);
-        newJsonError = ex.Message;
+        jsonError = ex.Message;
 
-        if (!newJson && ex.VerboseMessage is not null
+        if (ex.VerboseMessage is not null
             && rootCommand is not null
             && commandParseResult?.GetValue(rootCommand.VerboseOption) is true)
         {
@@ -151,31 +148,25 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     catch (Exception ex)
     {
         activity?.Fail(ex);
-        newJsonError = unexpectedErrors.Report(
+        jsonError = unexpectedErrors.Report(
             ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
         exitCode = 1;
     }
     finally
     {
-        if (commandParseResult?.CommandResult.Command is NewCommand executedNew)
-        {
-            newJsonResultWritten = executedNew.JsonResultWritten;
-            newJsonError ??= executedNew.FailureMessage;
-        }
-
         stopwatch.Stop();
         CliTelemetry.Metric.RecordCommand(commandName, exitCode, stopwatch.ElapsedMilliseconds);
     }
 } // activity disposed (and stopped) here, before host shutdown flushes
 
 // Keep failure diagnostics on stderr and a single machine-readable outcome on stdout.
-if (reservesStandardOutput && exitCode != 0 && !newJsonResultWritten)
+if (reservesStandardOutput && exitCode != 0)
 {
     interaction.WriteJson(new Dictionary<string, object?>
     {
         ["success"] = false,
         ["exit_code"] = exitCode,
-        ["error"] = newJsonError,
+        ["error"] = jsonError,
     });
 }
 

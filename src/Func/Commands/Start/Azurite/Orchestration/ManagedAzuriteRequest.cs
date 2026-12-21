@@ -5,7 +5,7 @@ namespace Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 
 /// <summary>
 /// Inputs the managed-Azurite orchestrator needs to decide whether to start
-/// Azurite for a single <c>func start</c> invocation.
+/// Azurite for a single <c>azfunc start</c> invocation.
 /// </summary>
 /// <param name="StorageConnectionString">
 /// Effective <c>AzureWebJobsStorage</c> value after settings + process-env

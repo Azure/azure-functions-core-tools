@@ -26,7 +26,7 @@ internal sealed class HostProcessStartInfoFactory
         if (!File.Exists(executablePath))
         {
             throw new GracefulException(
-                $"Host workload executable was not found at '{executablePath}'. Run 'func workload install host --force' to repair the install.",
+                $"Host workload executable was not found at '{executablePath}'. Run '{Constants.CliName} workload install host --force' to repair the install.",
                 isUserError: true);
         }
 

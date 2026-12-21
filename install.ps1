@@ -5,9 +5,8 @@
     Downloads and installs the Azure Functions CLI for the current platform.
 
 .DESCRIPTION
-    Downloads the func CLI, extracts it to the
-    install dir, drops a func5 wrapper for side-by-side use with Core Tools v4,
-    and updates PATH so 'func' / 'func5' are available in new terminals.
+    Downloads the Azure Functions CLI, extracts it to the install directory,
+    and updates PATH so 'azfunc' is available in new terminals.
 
     Piped usage:
         irm https://aka.ms/func-cli/install.ps1 | iex
@@ -162,7 +161,7 @@ if ($Help) {
 Azure Functions CLI installer
 
 DESCRIPTION:
-    Downloads and installs the func CLI for the current platform.
+    Downloads and installs azfunc for the current platform.
 
 PARAMETERS:
     -InstallPath <string>       Directory to install the CLI (default: `$HOME\.azure-functions)
@@ -177,12 +176,12 @@ PARAMETERS:
 
 GITHUB ACTIONS:
     When GITHUB_ACTIONS=true, the install dir is also appended to `$env:GITHUB_PATH so
-    func is available in subsequent workflow steps.
+    azfunc is available in subsequent workflow steps.
 
 EXAMPLES:
     irm https://aka.ms/func-cli/install.ps1 | iex
     iex "& { `$(irm https://aka.ms/func-cli/install.ps1) } -Prerelease"
-    iex "& { `$(irm https://aka.ms/func-cli/install.ps1) } -InstallPath C:\tools\func"
+    iex "& { `$(irm https://aka.ms/func-cli/install.ps1) } -InstallPath C:\tools\azfunc"
     iex "& { `$(irm https://aka.ms/func-cli/install.ps1) } -Help"
 "@
     Exit-Script 0
@@ -350,7 +349,7 @@ if ($Version) {
         Exit-Script 1; return
     }
 } else {
-    $label = if ($Prerelease) { 'latest 5.x pre-release' } else { 'latest 5.x stable release' }
+    $label = if ($Prerelease) { 'latest 5.x release, including pre-releases' } else { 'latest 5.x stable release' }
     Write-Message "Resolving $label..."
 
     $manifest = Get-VersionManifest
@@ -379,14 +378,14 @@ if (-not $WhatIfPreference) {
     }
 }
 
-Write-Message "Installing func CLI $Version ($rid)..."
+Write-Message "Installing Azure Functions CLI $Version ($rid)..."
 
 # --- Check existing install ---
 
-$funcExe = if ($os -eq 'win') { 'func.exe' } else { 'func' }
-$funcPath = Join-Path $InstallPath $funcExe
-if ((Test-Path $funcPath) -and -not $Force) {
-    Write-Message "func CLI is already installed at $InstallPath." -Level Error
+$cliExe = if ($os -eq 'win') { 'azfunc.exe' } else { 'azfunc' }
+$cliPath = Join-Path $InstallPath $cliExe
+if ((Test-Path -LiteralPath $cliPath) -and -not $Force) {
+    Write-Message "Azure Functions CLI is already installed at $cliPath." -Level Error
     Write-Message 'To overwrite, re-run with -Force.' -Level Error
     Exit-Script 0; return
 }
@@ -405,7 +404,7 @@ $retainTempDir = [bool] $KeepArchive
 try {
     $downloadPath = Join-Path $tempDir $assetName
 
-    if ($PSCmdlet.ShouldProcess($InstallPath, "Download $assetName and install func CLI")) {
+    if ($PSCmdlet.ShouldProcess($InstallPath, "Download $assetName and install $cliExe")) {
         Write-Message "Downloading $assetName..."
         Invoke-SecureWebRequest -Uri $downloadUrl -OutFile $downloadPath -TimeoutSec $Script:ArchiveDownloadTimeoutSec | Out-Null
         $payloadPath = Join-Path $tempDir 'payload'
@@ -418,38 +417,30 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Failed to extract $assetName (tar exit $LASTEXITCODE)." }
         }
 
-        $payloadFuncPath = Join-Path $payloadPath $funcExe
-        if (-not (Test-Path -LiteralPath $payloadFuncPath -PathType Leaf)) {
-            throw "The downloaded archive does not contain the func CLI."
+        $payloadExePath = Join-Path $payloadPath $cliExe
+        if (-not (Test-Path -LiteralPath $payloadExePath -PathType Leaf)) {
+            throw "The downloaded archive does not contain $cliExe. Use the installer for the requested CLI version."
         }
         if (Test-Path -LiteralPath (Join-Path $payloadPath $Script:InstallationMetadataFile)) {
             throw "The downloaded archive must not contain installation metadata."
         }
 
         if ($os -ne 'win') {
-            $payloadFunc = Get-Item -LiteralPath $payloadFuncPath -Force
-            if ($payloadFunc.LinkType) {
-                throw "The downloaded archive does not contain a regular func CLI executable."
+            $payloadExe = Get-Item -LiteralPath $payloadExePath -Force
+            if ($payloadExe.LinkType) {
+                throw "The downloaded archive does not contain a regular $cliExe executable."
             }
 
-            & /usr/bin/env test -x $payloadFuncPath
+            & /usr/bin/env test -x $payloadExePath
             if ($LASTEXITCODE -ne 0) {
-                throw "The downloaded archive does not contain an executable func CLI."
+                throw "The downloaded $cliExe file is not executable."
             }
         }
 
         New-Item -ItemType Directory -Path $InstallPath -Force | Out-Null
         $publicationBackupPath = Join-Path $tempDir 'publication-backup'
         New-Item -ItemType Directory -Path $publicationBackupPath | Out-Null
-        $publicationNames = [System.Collections.Generic.HashSet[string]]::new(
-            [System.StringComparer]::OrdinalIgnoreCase)
-        Get-ChildItem -LiteralPath $payloadPath -Force | ForEach-Object {
-            [void] $publicationNames.Add($_.Name)
-        }
-        [void] $publicationNames.Add('func5')
-        if ($os -eq 'win') {
-            [void] $publicationNames.Add('func5.cmd')
-        }
+        $publicationNames = Get-ChildItem -LiteralPath $payloadPath -Force -Name
 
         Get-ChildItem -LiteralPath $payloadPath -Force -Recurse | ForEach-Object {
             $relativePath = $_.FullName.Substring($payloadPath.Length).TrimStart(
@@ -497,30 +488,11 @@ try {
                 Get-ChildItem -LiteralPath $payloadPath -Force | Copy-Item -Destination $InstallPath -Recurse -Force
             } else {
                 & /bin/cp -pR (Join-Path $payloadPath '.') $InstallPath
-                if ($LASTEXITCODE -ne 0) { throw "Failed to publish the func CLI payload (cp exit $LASTEXITCODE)." }
+                if ($LASTEXITCODE -ne 0) { throw "Failed to publish the Azure Functions CLI payload (cp exit $LASTEXITCODE)." }
             }
 
             if ($os -eq 'osx') {
-                xattr -d com.apple.quarantine (Join-Path $InstallPath 'func') 2>$null
-            }
-
-            # Drop func5 wrappers so v5 can be invoked side-by-side with a v4 'func' on PATH.
-            if ($os -eq 'win') {
-                # cmd.exe / PowerShell wrapper
-                $cmdWrapperPath = Join-Path $InstallPath 'func5.cmd'
-                @('@echo off', '"%~dp0\func.exe" %*') -join "`r`n" |
-                    Set-Content -Path $cmdWrapperPath -Encoding Ascii -NoNewline
-
-                # Extensionless wrapper for Git Bash / MSYS2 shells
-                $bashWrapperPath = Join-Path $InstallPath 'func5'
-                $bashBody = "#!/usr/bin/env bash`nexec `"`$(dirname `"`$0`")/func.exe`" `"`$@`"`n"
-                [System.IO.File]::WriteAllText($bashWrapperPath, $bashBody)
-            } else {
-                $wrapperPath = Join-Path $InstallPath 'func5'
-                $body = "#!/usr/bin/env bash`nexec `"`$(dirname `"`$0`")/func`" `"`$@`"`n"
-                [System.IO.File]::WriteAllText($wrapperPath, $body)
-                chmod 0755 $wrapperPath
-                if ($LASTEXITCODE -ne 0) { throw "Failed to make $wrapperPath executable (chmod exit $LASTEXITCODE)." }
+                xattr -d com.apple.quarantine $cliPath 2>$null
             }
 
             Write-InstallationMetadata -InstallPath $InstallPath
@@ -571,15 +543,6 @@ try {
 
 # --- PATH ---
 
-# Detect a pre-existing 'func' outside our install dir (e.g. Core Tools v4).
-# Include Application and ExternalScript so npm-installed .ps1 shims are caught.
-$installDirFull = if (Test-Path $InstallPath) { (Resolve-Path $InstallPath).Path } else { $InstallPath }
-$existingFunc = $null
-$existingCmd = Get-Command func -CommandType Application, ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($existingCmd -and -not $existingCmd.Source.StartsWith($installDirFull, [System.StringComparison]::OrdinalIgnoreCase)) {
-    $existingFunc = $existingCmd.Source
-}
-
 $pathUpdated = $false
 $pathProfilePath = $null
 
@@ -589,13 +552,8 @@ if ($SkipPath) {
     $userPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
     if ($userPath -notlike "*$InstallPath*") {
         if ($PSCmdlet.ShouldProcess('User PATH environment variable', "Add $InstallPath")) {
-            if ($existingFunc) {
-                $newPath = "$userPath;$InstallPath"
-                $env:PATH = "$env:PATH;$InstallPath"
-            } else {
-                $newPath = "$InstallPath;$userPath"
-                $env:PATH = "$InstallPath;$env:PATH"
-            }
+            $newPath = "$InstallPath;$userPath"
+            $env:PATH = "$InstallPath;$env:PATH"
             [Environment]::SetEnvironmentVariable('PATH', $newPath, 'User')
             $pathUpdated = $true
         }
@@ -603,11 +561,7 @@ if ($SkipPath) {
 } else {
     if ($env:PATH -notlike "*$InstallPath*") {
         $pathProfilePath = if ($env:SHELL -like '*zsh*') { "$HOME/.zshrc" } else { "$HOME/.bashrc" }
-        $exportLine = if ($existingFunc) {
-            "export PATH=`"`$PATH`:$InstallPath`""
-        } else {
-            "export PATH=`"$InstallPath`:`$PATH`""
-        }
+        $exportLine = "export PATH=`"$InstallPath`:`$PATH`""
         if ($PSCmdlet.ShouldProcess($pathProfilePath, "Append PATH export for $InstallPath")) {
             Add-Content -Path $pathProfilePath -Value "`n# Added by Azure Functions CLI installer`n$exportLine"
             $pathUpdated = $true
@@ -615,7 +569,7 @@ if ($SkipPath) {
     }
 }
 
-# GitHub Actions: make func available in subsequent workflow steps.
+# GitHub Actions: make azfunc available in subsequent workflow steps.
 if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_PATH) {
     if ($PSCmdlet.ShouldProcess('$env:GITHUB_PATH', "Append $InstallPath")) {
         Add-Content -Path $env:GITHUB_PATH -Value $InstallPath
@@ -627,14 +581,14 @@ if ($WhatIfPreference) {
     Exit-Script 0; return
 }
 
-Write-Message "func CLI $Version successfully installed to: $funcPath" -Level Success
+Write-Message "Azure Functions CLI $Version successfully installed to: $cliPath" -Level Success
 
 if ($pathUpdated) {
     if ($os -eq 'win') {
         Write-Message "Added $InstallPath to PATH for current session"
         Write-Message "Added $InstallPath to user PATH environment variable"
     } else {
-        Write-Message "Successfully added func to `$PATH in $pathProfilePath" -Level Success
+        Write-Message "Successfully added azfunc to `$PATH in $pathProfilePath" -Level Success
     }
 }
 
@@ -646,17 +600,6 @@ Write-Message '---------'
 Write-Message ''
 Write-Message "The Azure Functions CLI collects usage data. It is collected by Microsoft and is used to help us improve your experience. You can opt out of telemetry by setting the FUNC_CLI_TELEMETRY_OPTOUT environment variable to '1' or 'true' using your preferred shell."
 
-# --- Side-by-side notice ---
-
-if ($existingFunc) {
-    Write-Message ''
-    Write-Message 'Side-by-side notice'
-    Write-Message '-------------------'
-    Write-Message ''
-    Write-Message "Detected an existing 'func' at $existingFunc, leaving it as the default."
-    Write-Message "Use 'func5' to invoke v5."
-}
-
 # --- Reload shell reminder ---
 
 if (-not $SkipPath -and -not $WhatIfPreference) {
@@ -665,13 +608,13 @@ if (-not $SkipPath -and -not $WhatIfPreference) {
         Write-Message 'Reload shell'
         Write-Message '------------'
         Write-Message ''
-        Write-Message 'The func CLI is now available for use in this and new sessions.'
+        Write-Message 'Run azfunc in this session or a new terminal.'
     } elseif ($pathProfilePath) {
         Write-Message ''
         Write-Message 'Reload shell'
         Write-Message '------------'
         Write-Message ''
-        Write-Message 'To use the func CLI in new terminal sessions, restart your terminal or run:'
+        Write-Message 'To use azfunc, restart your terminal or run:'
         Write-Message "  source $pathProfilePath"
     }
 }

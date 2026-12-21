@@ -85,7 +85,7 @@ internal sealed class FuncTemplateNugetInstaller(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return InstallResult.CreateFailure(installRequest, InstallerErrorCode.GenericError,
-                $"Cannot save the template package to func's local template storage. Check permissions for the func home directory and retry. {ex.Message}", []);
+                $"Cannot save the template package to local template storage. Check permissions for the CLI home directory and retry. {ex.Message}", []);
         }
     }
 
@@ -105,7 +105,7 @@ internal sealed class FuncTemplateNugetInstaller(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Task.FromResult(UninstallResult.CreateFailure(package, InstallerErrorCode.GenericError,
-                $"Cannot remove '{package.Identifier}' from func's local template storage. Check permissions for the func home directory and retry. {ex.Message}"));
+                $"Cannot remove '{package.Identifier}' from local template storage. Check permissions for the CLI home directory and retry. {ex.Message}"));
         }
     }
 

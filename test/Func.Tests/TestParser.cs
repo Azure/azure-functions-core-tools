@@ -80,8 +80,9 @@ internal static class TestParser
         services.AddSingleton<ITemplaterFactory>(provider =>
             new TemplaterFactory(
                 provider.GetRequiredService<CliConfigurationPathsOptions>(),
-                new FuncTemplateComponentsProvider([], [], provider.GetRequiredService<IInteractionService>()),
-                new Microsoft.TemplateEngine.Utils.PhysicalFileSystem()));
+                new FuncTemplateComponentsProvider(
+                    [], [], provider.GetRequiredService<IInteractionService>()),
+                provider.GetRequiredService<Cli.IO.IFileSystem>()));
         services.AddProfiles();
         services.AddSingleton(Substitute.For<Cli.Projects.IFunctionsProjectResolver>());
         services.AddSingleton<Cli.Projects.InstalledProjectStackCatalog>();
@@ -94,7 +95,7 @@ internal static class TestParser
         services.AddSingleton(Substitute.For<Cli.Bundles.IExtensionBundleResolver>());
         services.AddSingleton(Substitute.For<IStartInitializationRunner>());
 
-        // InitCommand reads local.settings.json to drive adoption decisions.
+        // NewAppCommand reads local.settings.json to drive adoption decisions.
         // Default to "nothing set" so tests that don't care behave as if there's
         // no project signal.
         ILocalSettingsProvider emptyLocalSettings = Substitute.For<ILocalSettingsProvider>();
@@ -130,6 +131,7 @@ internal static class TestParser
         // Workload install pipeline: substitute the installer so commands
         // resolve without standing up the real install/uninstall side effects.
         services.AddSingleton(Substitute.For<Cli.Workloads.Install.IWorkloadInstaller>());
+        services.AddSingleton(Substitute.For<Cli.Workloads.Install.IWorkloadPackageSource>());
         services.AddSingleton(Substitute.For<Cli.Workloads.Catalog.IWorkloadCatalog>());
         TemplateCatalog templateCatalog = Substitute.For<TemplateCatalog>(
             Options.Create(new TemplateCatalogOptions()),

@@ -10,7 +10,7 @@ is one issue / one PR scope (unless explicitly informational).
 GitHub milestone: [v5 Milestone 1](https://github.com/Azure/azure-functions-core-tools/milestone/104)
 
 Themes: release CI + profiles integration, tech debt cleanup, parity
-(Java + PowerShell), quickstart-as-workload, `func update`.
+(Java + PowerShell), quickstart-as-workload, `azfunc update`.
 
 - Implement Java worker workload (#5319)
 - Implement Java stack workload (#5320)
@@ -27,7 +27,7 @@ Themes: release CI + profiles integration, tech debt cleanup, parity
 - Refactor templates engine out of the core CLI (#5330)
 - Set up dedicated ADO pipelines for vnext (#5331)
 - Stand up profiles CDN (#5332)
-- Implement `func update` command (#5333)
+- Implement `azfunc update` command (#5333)
 
 ---
 
@@ -40,9 +40,9 @@ Themes: parity (durable + pack + custom handlers), CLI settings / config, toolin
 - Implement durable workload (#5340)
 - Setup durable workload CI/CD (#5341)
 
-### Parity: `func pack`
+### Parity: `azfunc pack`
 
-- Design: new `func pack` experience & AZ CLI integration (#5342)
+- Design: new `azfunc pack` experience & AZ CLI integration (#5342)
 
 ### CLI settings / config
 
@@ -66,7 +66,7 @@ doc: https://aka.ms/func-cli.
 
 ## Milestone 3
 
-Themes: Kubernetes/KEDA decision, workload ownership migration, `func
+Themes: Kubernetes/KEDA decision, workload ownership migration, `azfunc
 doctor`, schema store publishing.
 
 ### Investigate Kubernetes / KEDA usage in v4 (#5345)
@@ -88,9 +88,9 @@ doctor`, schema store publishing.
 - Move PowerShell worker workload to pwsh-worker repo
 - Move Host workload to host repo
 
-### `func doctor` (#5347)
+### `azfunc doctor` (#5347)
 
-Implement func doctor command.
+Implement azfunc doctor command.
 
 - Some troubleshoot area ideas:
   - dotnet SDK check
@@ -102,8 +102,8 @@ Implement func doctor command.
   the skills repo already ships a doctor command that runs LLM-driven
   skills to validate config + code (~53% of incoming ICMs could be
   prevented by keeping these skills current). Decide whether
-  `func doctor` shells out to the skills runtime, or whether the skills'
-  doctor calls into `func doctor` for the deterministic checks.
+  `azfunc doctor` shells out to the skills runtime, or whether the skills'
+  doctor calls into `azfunc doctor` for the deterministic checks.
 
 ### Schema store (#5348)
 
@@ -155,10 +155,10 @@ Not yet assigned to a milestone. Grouped by area for easy sorting.
 - `--help` audit: every command has a one-line description (#5351)
 - `--help` audit: every option has a one-line description (#5351)
 - Error messages include next-step hints (#5352)
-- `func completion bash`
-- `func completion zsh`
-- `func completion pwsh`
-- `func completion fish`
+- `azfunc completion bash`
+- `azfunc completion zsh`
+- `azfunc completion pwsh`
+- `azfunc completion fish`
 
 ### Quality
 

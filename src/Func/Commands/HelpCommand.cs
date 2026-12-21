@@ -5,8 +5,10 @@ using System.CommandLine;
 using System.CommandLine.Help;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Engine;
 
 namespace Azure.Functions.Cli.Commands;
 
@@ -73,7 +75,7 @@ internal class HelpCommand : FuncCliCommand
         _interaction.WriteBlankLine();
         _interaction.WriteLine(l => l
             .Plain("  ")
-            .Command("func ")
+            .Command($"{Constants.CliName} ")
             .Placeholder("<command> ")
             .OptionalArg("[path] ")
             .OptionsPlaceholder("[options]"));
@@ -127,7 +129,7 @@ internal class HelpCommand : FuncCliCommand
                 c.Aliases.Contains(segment, StringComparer.OrdinalIgnoreCase));
             if (subcommand is null)
             {
-                _interaction.WriteError($"Unknown command: '{string.Join(' ', commandPath)}'. Run 'func help' for available commands.");
+                _interaction.WriteError($"Unknown command: '{string.Join(' ', commandPath)}'. Run '{Constants.CliName} help' for available commands.");
                 return 1;
             }
 
@@ -139,7 +141,7 @@ internal class HelpCommand : FuncCliCommand
     }
 
     /// <summary>
-    /// Renders help for any <see cref="Command"/>. Used by both <c>func help &lt;command&gt; [&lt;subcommand&gt;...]</c>
+    /// Renders help for any <see cref="Command"/>. Used by both <c>azfunc help &lt;command&gt; [&lt;subcommand&gt;...]</c>
     /// and the global <c>--help</c> / <c>-h</c> handler.
     /// </summary>
     internal void RenderCommandHelp(Command command)
@@ -163,12 +165,38 @@ internal class HelpCommand : FuncCliCommand
         }
     }
 
+    internal void RenderTemplateHelp(Command command, FuncTemplateInfo template, string? reference,
+        IEnumerable<Option> generalOptions, IEnumerable<Option> templateOptions)
+    {
+        string commandPath = reference is null ? BuildCommandPath(command) : $"{BuildCommandPath(command)} {reference}";
+        WriteHeader(command, commandPath, string.IsNullOrWhiteSpace(template.Description) ? template.Name : template.Description, includeTips: false);
+        WriteUsageSection(command, commandPath, includeCommandShape: false);
+        WriteOptionsSection("Options", generalOptions.Where(option => !option.Hidden && option is not HelpOption));
+        Option[] visibleOptions = [.. templateOptions.Where(option => !option.Hidden)];
+        if (visibleOptions.Length > 0)
+        {
+            WriteOptionsSection("Template Options", visibleOptions);
+        }
+
+        if (template.HostData.UsageExamples.Count > 0)
+        {
+            _interaction.WriteSectionHeader("Examples");
+            _interaction.WriteBlankLine();
+            foreach (string example in template.HostData.UsageExamples)
+            {
+                _interaction.WriteLine(line => line.Command(example));
+            }
+
+            _interaction.WriteBlankLine();
+        }
+    }
+
     /// <summary>
     /// Writes the command title and (when present) description block.
     /// Exposed so custom help actions can compose their own output using
     /// the same header style as the default renderer.
     /// </summary>
-    internal void WriteHeader(Command command, string commandPath, string? description)
+    internal void WriteHeader(Command command, string commandPath, string? description, bool includeTips = true)
     {
         _interaction.WriteBlankLine();
         _interaction.WriteTitle(commandPath);
@@ -180,7 +208,7 @@ internal class HelpCommand : FuncCliCommand
             _interaction.WriteBlankLine();
         }
 
-        if (command is FuncCliCommand func && func.GetHelpFooterHint() is { Length: > 0 } hint)
+        if (includeTips && command is FuncCliCommand func && func.GetHelpFooterHint() is { Length: > 0 } hint)
         {
             _interaction.WriteSectionHeader("Tips");
             _interaction.WriteBlankLine();
@@ -194,11 +222,11 @@ internal class HelpCommand : FuncCliCommand
     /// for reuse by custom help actions that need the same layout but a
     /// different options section.
     /// </summary>
-    internal void WriteUsageSection(Command command, string commandPath)
+    internal void WriteUsageSection(Command command, string commandPath, bool includeCommandShape = true)
     {
         _interaction.WriteSectionHeader("Usage");
         _interaction.WriteBlankLine();
-        WriteUsageLine(command, commandPath);
+        WriteUsageLine(command, commandPath, includeCommandShape);
         _interaction.WriteBlankLine();
     }
 
@@ -217,7 +245,7 @@ internal class HelpCommand : FuncCliCommand
         _interaction.WriteSectionHeader("Arguments");
         _interaction.WriteBlankLine();
         _interaction.WriteDefinitionList(
-            args.Select(a => new DefinitionItem($"<{a.Name}>", a.Description ?? string.Empty)));
+            args.Select(a => new DefinitionItem(FormatArgumentName(a), a.Description ?? string.Empty)));
         _interaction.WriteBlankLine();
     }
 
@@ -263,26 +291,32 @@ internal class HelpCommand : FuncCliCommand
     /// Writes the usage line for a command, composing each token with its
     /// semantic style (command, placeholder, optional arg, options hint).
     /// </summary>
-    private void WriteUsageLine(Command command, string commandPath)
+    private void WriteUsageLine(Command command, string commandPath, bool includeCommandShape)
     {
+        if (includeCommandShape && command is NewCommand)
+        {
+            WriteNewUsageLines(commandPath);
+            return;
+        }
+
         _interaction.WriteLine(line =>
         {
             line.Plain("  ").Command(commandPath);
 
-            foreach (Argument? arg in command.Arguments.Where(a => !a.Hidden))
+            foreach (Argument arg in command.Arguments.Where(a => includeCommandShape && !a.Hidden))
             {
                 line.Plain(" ");
                 if (arg.Arity.MinimumNumberOfValues > 0)
                 {
-                    line.Placeholder($"<{arg.Name}>");
+                    line.Placeholder(FormatArgumentName(arg));
                 }
                 else
                 {
-                    line.OptionalArg($"[{arg.Name}]");
+                    line.OptionalArg(FormatArgumentName(arg));
                 }
             }
 
-            if (command.Subcommands.Any(c => !c.Hidden))
+            if (includeCommandShape && command.Subcommands.Any(c => !c.Hidden))
             {
                 line.Plain(" ").Placeholder("<command>");
             }
@@ -294,19 +328,35 @@ internal class HelpCommand : FuncCliCommand
         });
     }
 
+    private void WriteNewUsageLines(string commandPath)
+    {
+        _interaction.WriteLine(line => line
+            .Plain("  ").Command(commandPath)
+            .Plain(" ").Placeholder("<command>")
+            .Plain(" ").OptionalArg("[arguments]")
+            .Plain(" ").Muted("[options]"));
+        _interaction.WriteLine(line => line
+            .Plain("  ").Command(commandPath)
+            .Plain(" ").Placeholder("<template>")
+            .Plain(" ").Muted("[options]"));
+    }
+
+    private static string FormatArgumentName(Argument argument)
+        => argument.Arity.MinimumNumberOfValues > 0 ? $"<{argument.Name}>" : $"[{argument.Name}]";
+
     private static IEnumerable<Option> GetHelpOptions(Command command)
         => (command as FuncCliCommand)?.GetHelpOptions() ?? command.Options;
 
     /// <summary>
-    /// Builds the full command path from the root, e.g. <c>func workload install</c>
-    /// for a nested subcommand. Falls back to <c>func</c> for the root command.
+    /// Builds the full command path from the root, e.g. <c>azfunc workload install</c>
+    /// for a nested subcommand. Falls back to <c>azfunc</c> for the root command.
     /// Exposed for reuse by custom help actions.
     /// </summary>
     internal static string BuildCommandPath(Command command)
     {
         if (command is RootCommand)
         {
-            return "func";
+            return Constants.CliName;
         }
 
         var names = new List<string>();
@@ -318,7 +368,7 @@ internal class HelpCommand : FuncCliCommand
         }
 
         names.Reverse();
-        return "func " + string.Join(' ', names);
+        return $"{Constants.CliName} {string.Join(' ', names)}";
     }
 
     private string FormatOptionName(Option option)

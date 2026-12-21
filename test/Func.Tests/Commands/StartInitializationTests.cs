@@ -1540,7 +1540,7 @@ public class StartInitializationTests : IDisposable
         string packageId = $"Azure.Functions.Cli.Workloads.Workers.{runtime}";
         return FunctionsWorkerResolutionFailures.NotInstalled(
             workerId,
-            $"No installed Azure Functions worker was found for '{runtime}'. Run 'func workload install {packageId} --exact' to install it.");
+            $"No installed Azure Functions worker was found for '{runtime}'. Run 'azfunc workload install {packageId} --exact' to install it.");
     }
 
     private static ProjectResolutionResult CreateWorkerNotResolvedResult(FunctionsWorkerResolutionFailure workerFailure)

@@ -10,13 +10,10 @@ using Microsoft.TemplateEngine.Edge.Template;
 namespace Azure.Functions.Cli.Templates.Engine;
 
 /// <summary>
-/// Adds a func-owned wrapper around template engine metadata.
+/// Wraps template engine metadata and the parsed CLI host configuration.
 /// </summary>
-/// <remarks>
-/// Wraps engine metadata and its parsed func host configuration.
-/// </remarks>
 /// <param name="template">The underlying template engine metadata.</param>
-/// <param name="hostData">The parsed func host configuration.</param>
+/// <param name="hostData">The parsed <c>func.host.json</c> configuration.</param>
 /// <param name="settings">The engine environment that discovered the template, used to instantiate it.</param>
 internal sealed class FuncTemplateInfo(ITemplateInfo template,
     FuncTemplateHostData hostData, IEngineEnvironmentSettings? settings = null)
@@ -45,6 +42,8 @@ internal sealed class FuncTemplateInfo(ITemplateInfo template,
     public int Precedence => Template.Precedence;
 
     public string Name => Template.Name;
+
+    public TemplateType Type => GetTemplateType(Template);
 
     public IReadOnlyDictionary<string, string> TagsCollection => Template.TagsCollection;
 
@@ -105,7 +104,22 @@ internal sealed class FuncTemplateInfo(ITemplateInfo template,
 #pragma warning restore CS0618
 
     /// <summary>
-    /// Loads the selected func host configuration and wraps the template metadata.
+    /// Classifies a template from its engine metadata without loading its host configuration.
+    /// </summary>
+    internal static TemplateType GetTemplateType(ITemplateInfo template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        string? type = template.TagsCollection.GetValueOrDefault("type");
+        if (string.Equals(type, "item", StringComparison.OrdinalIgnoreCase))
+        {
+            return TemplateType.Item;
+        }
+
+        return string.Equals(type, "project", StringComparison.OrdinalIgnoreCase) ? TemplateType.Project : TemplateType.Unknown;
+    }
+
+    /// <summary>
+    /// Loads the selected CLI host configuration and wraps the template metadata.
     /// </summary>
     /// <exception cref="JsonException">The host configuration contains invalid metadata.</exception>
     /// <exception cref="FileNotFoundException">The declared host configuration file is missing.</exception>

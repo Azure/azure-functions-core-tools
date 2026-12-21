@@ -75,7 +75,7 @@ internal sealed class InstallHostWorkloadInitializationStep(
         }
         catch (InvalidOperationException ex)
         {
-            string message = $"{ex.Message} Run 'func workload install {HostWorkloadPackage.PackageId} --exact --force' to repair the install.";
+            string message = $"{ex.Message} Run '{Constants.CliName} workload install {HostWorkloadPackage.PackageId} --exact --force' to repair the install.";
             throw new GracefulException(message, isUserError: true, verboseMessage: ex.ToString());
         }
 

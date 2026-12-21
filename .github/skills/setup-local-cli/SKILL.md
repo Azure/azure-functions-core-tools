@@ -1,6 +1,6 @@
 ---
 name: setup-local-cli
-description: 'Use when a contributor wants a ready-to-use local v5 CLI build: publishes func for the host RID to artifacts/func-cli, refreshes the local workloads feed, and prints paste-ready bash and PowerShell snippets that alias f5 to the binary and export the workloads feed env var.'
+description: 'Use when a contributor wants a ready-to-use local v5 CLI build: publishes azfunc for the host RID to artifacts/func-cli, refreshes the local workloads feed, and prints paste-ready bash and PowerShell snippets that alias f5 to the binary and export the workloads feed env var.'
 ---
 
 # Set Up the Local v5 CLI for Hand Testing
@@ -15,8 +15,8 @@ and warnings-as-errors behaviour that customers see in official builds.
 
 What it produces:
 
-1. A self-contained `func` binary for the host OS/arch at
-   `artifacts/func-cli/func` (or `func.exe`).
+1. A self-contained `azfunc` binary for the host OS/arch at
+   `artifacts/func-cli/azfunc` (or `azfunc.exe`).
 2. A clean local NuGet feed at `http://localhost:5555/v3/index.json` populated
    with every workload package in the repo (delegates to the `build-workloads`
    skill).
@@ -25,18 +25,18 @@ What it produces:
 
    Bash / zsh:
    ```
-   alias f5="<repo>/artifacts/func-cli/func" && export FUNC_CLI_WORKLOADS_SOURCE="http://localhost:5555/v3/index.json"
+   alias f5="<repo>/artifacts/func-cli/azfunc" && export FUNC_CLI_WORKLOADS_SOURCE="http://localhost:5555/v3/index.json"
    ```
 
    PowerShell:
    ```
-   function f5 { & "<repo>/artifacts/func-cli/func" @args }; $env:FUNC_CLI_WORKLOADS_SOURCE = "http://localhost:5555/v3/index.json"
+   function f5 { & "<repo>/artifacts/func-cli/azfunc" @args }; $env:FUNC_CLI_WORKLOADS_SOURCE = "http://localhost:5555/v3/index.json"
    ```
 
 Use this skill when the user says things like:
 
 - "set up the CLI so I can test it"
-- "build me a local func I can run"
+- "build me a local azfunc I can run"
 - "give me an f5 alias for the v5 CLI"
 
 ## Running it
@@ -56,7 +56,7 @@ Flags worth knowing (see script header for the full list):
 - `-SkipWorkloads`, skip the feed teardown and rebuild (the feed is already up
   and current).
 - `-SkipCli`, skip the CLI publish (an existing
-  `artifacts/func-cli/func` is fine).
+  `artifacts/func-cli/azfunc` is fine).
 
 The script is the source of truth. If a flag is in the script but missing
 here, trust the script.

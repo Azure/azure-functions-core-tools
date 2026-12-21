@@ -55,7 +55,7 @@ internal static class TemplateFixtures
         return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
             new FuncTemplateComponentsProvider(registered, [], interaction),
-            new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
+            new Cli.IO.SystemFileSystem());
     }
 
     /// <summary>
@@ -86,7 +86,7 @@ internal static class TemplateFixtures
                   "symbolInfo": {
                     "AuthorizationLevel": { "longName": "auth-level", "shortName": "a" }
                   },
-                  "usageExamples": [ "func new --auth-level anonymous" ]
+                  "usageExamples": [ "azfunc new --auth-level anonymous" ]
                 }
                 """),
             ("dotnetcli.host.json", """{"symbolInfo":{"AuthorizationLevel":{"longName":"dotnet-auth"}},"isHidden":true}"""));

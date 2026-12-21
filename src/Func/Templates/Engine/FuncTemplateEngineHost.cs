@@ -20,10 +20,8 @@ internal class FuncTemplateEngineHost(
     : DefaultTemplateEngineHost(Identifier, CliVersion, CreateDefaults(context), Pairs(components)), ITemplateEngineHost
 {
     /// <summary>
-    /// Host identifier reported to <c>Microsoft.TemplateEngine</c>. Using a
-    /// func-specific identifier (rather than the dotnet CLI's
-    /// <c>dotnetcli</c>) keeps host-owned template config and constraints
-    /// scoped to func.
+    /// Keep the template host identifier independent of the executable name.
+    /// Existing templates use it for <c>func.host.json</c> and <c>HostIdentifier</c> conditions.
     /// </summary>
     internal const string Identifier = "func";
 
@@ -32,6 +30,7 @@ internal class FuncTemplateEngineHost(
     private readonly TemplateEngineContext _context = context ?? throw new ArgumentNullException(nameof(context));
     private readonly IPhysicalFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
+    // TODO: VirtualizeDirectory replaces the base host's FileSystem, but this implementation keeps returning _fileSystem.
     IPhysicalFileSystem ITemplateEngineHost.FileSystem => _fileSystem;
 
     /// <summary>

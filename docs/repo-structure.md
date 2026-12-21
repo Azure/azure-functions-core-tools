@@ -4,14 +4,14 @@ This document describes the Azure Functions Core Tools v5 codebase — projects,
 
 ## Overview
 
-The v5 CLI is built with [System.CommandLine](https://github.com/dotnet/command-line-api) and [Spectre.Console](https://spectreconsole.net/), targeting **.NET 11**. It follows a **workload model** (similar to the `dotnet` CLI) where the base CLI provides core commands and infrastructure while language-specific functionality (templates, init, pack) is delivered via independently installable workload packages. The base CLI, the host that loads workloads, the public abstractions library, and the `func workload install` / `uninstall` commands are all in the tree today; NuGet feed-based acquisition lands in a follow-up PR.
+The v5 CLI is built with [System.CommandLine](https://github.com/dotnet/command-line-api) and [Spectre.Console](https://spectreconsole.net/), targeting **.NET 11**. It follows a **workload model** (similar to the `dotnet` CLI) where the base CLI provides core commands and infrastructure while language-specific functionality (templates, init, pack) is delivered via independently installable workload packages. The base CLI, the host that loads workloads, the public abstractions library, and the `azfunc workload install` / `uninstall` commands are all in the tree today; NuGet feed-based acquisition lands in a follow-up PR.
 
 ## Project Layout
 
 ```
 azure-functions-core-tools/
 ├── src/
-│   ├── Func/                          # Main CLI executable (assembly: func)
+│   ├── Func/                          # Main CLI executable (assembly: azfunc)
 │   └── Abstractions/                  # Shared types for workload authors (NuGet)
 |   └── Workloads/
 |       ├── <Name>/                    # Ungrouped workload projects, e.g. Host
@@ -49,29 +49,29 @@ workloads use `/src/Workloads/` and `/test/Workloads/`.
 
 ### Templates documentation and source
 
-Start with [Templates Architecture](templates/README.md) for the proposed `func init` and `func new` design, historical document status and approval gates.
+Start with [Templates Architecture](templates/README.md) for the proposed `azfunc new app` and `azfunc new` design, historical document status and approval gates.
 
-The Microsoft.TemplateEngine-based `Templater` and its factory live in `src/Func/Templates/Engine/`; `test/Func.Tests/Templates/Engine/` contains their tests. `src/Func/Commands/NewCommand.cs` is not connected to generation or listing. `src/Func/Commands/Init/` uses exact identities selected by stacks in `src/Workloads/Stacks/`, with no handwritten initialization fallback.
+The Microsoft.TemplateEngine-based `Templater` and its factory live in `src/Func/Templates/Engine/`; `test/Func.Tests/Templates/Engine/` contains their tests. The `azfunc new` command family lives in `src/Func/Commands/New/`. For `azfunc new app`, stacks in `src/Workloads/Stacks/` select exact project template identities, with no handwritten initialization fallback.
 
-Workload roots feed the engine through a read-only provider. Engine settings and the persistent template cache still use the CLI-home `templates` hive. Standalone `func templates` management uses that same hive, not a second catalog.
+Workload roots feed the engine through a read-only provider. Engine settings and the persistent template cache still use the CLI-home `templates` hive. Standalone `azfunc new` management uses that same hive, not a second catalog.
 
 Stack metadata and template selection live in `src/Abstractions/Projects/IProjectStack.cs`; installed metadata is validated by `src/Func/Projects/InstalledProjectStackCatalog.cs`. These source locations do not establish Functions Host Runtime qualification.
 
 ### `src/Func` — The CLI Executable
 
-The main tool users install and run. Assembly name is `func`.
+The main tool users install and run. Assembly name is `azfunc`.
 
 | Directory          | Purpose |
 |--------------------|---------|
 | `Commands/`        | Built-in commands (init, new, pack, start, version, help) + `FuncCliCommand`, `FuncRootCommand`, `SpectreHelpAction`, `WorkloadHints` |
-| `Commands/Workload/` | `func workload` parent command + `func workload list` |
+| `Commands/Workload/` | `azfunc workload` parent command + `azfunc workload list` |
 | `Console/`         | `IInteractionService` abstraction + Spectre.Console implementation, theme |
 | `Common/`          | Shared utilities — `Constants`, `Stacks` (stack registry), `VersionChecker` |
 | `Hosting/`         | `DefaultFunctionsCliBuilder` (internal `FunctionsCliBuilder` impl), `BuiltInCommands` DI registrations, and `WorkloadRegistration` (workload bootstrap seam) |
 | `Workloads/`       | `ExternalCommand` — internal `FuncCliCommand` adapter that wraps a workload-supplied `FuncCommand` and carries the owning `WorkloadInfo`. `WorkloadDetectorContribution` mirrors the same pattern for `IProjectDetector` registrations. |
 | `Workloads/Resolution/` | `IWorkloadResolver` + supporting types (`ILocalSettingsReader`, `IDirectoryMarkerMatcher`) implementing the spec §5.2 resolution algorithm |
 | `Workloads/Invocation/` | `IWorkloadInvoker` + `WorkloadProtocolException` implementing the spec §6.3 invocation error contract (id-prefixed messages, "please file an issue" hint for protocol failures) |
-| `Telemetry/`       | `CliTelemetry` (ActivitySource + Meter), Azure Monitor exporter wiring, activity / metric extensions |
+| `Telemetry/`       | `CliTelemetry` (ActivitySource + Meter), activity / metric extensions (export currently disabled) |
 | `Program.cs`       | Entry point — host, telemetry, command tree, error handling |
 | `Parser.cs`        | Command tree composition — resolves every `FuncCliCommand` from DI, partitions into built-ins (`IBuiltInCommand`) and workload-contributed (`ExternalCommand`), wires Spectre help |
 

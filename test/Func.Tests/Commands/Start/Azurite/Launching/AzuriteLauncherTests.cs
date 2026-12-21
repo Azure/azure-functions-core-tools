@@ -148,7 +148,7 @@ public class AzuriteLauncherTests
         using System.Diagnostics.Process process = StartSentinel();
         try
         {
-            // Closing the job handle is what Windows does when func exits without disposing Azurite.
+            // Closing the job handle is what Windows does when azfunc exits without disposing Azurite.
             using (var job = WindowsProcessJob.TryAssign(process))
             {
                 job.Should().NotBeNull();

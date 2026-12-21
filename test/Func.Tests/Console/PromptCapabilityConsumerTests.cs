@@ -3,7 +3,7 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Bundles;
-using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
@@ -24,7 +24,7 @@ public class PromptCapabilityConsumerTests
 {
     [Theory]
     [MemberData(nameof(SpectreInteractionServiceTests.Capabilities), MemberType = typeof(SpectreInteractionServiceTests))]
-    public async Task Init_MissingLanguage_UsesWholeCommandCapabilities(bool input, bool stdoutAnsi, bool stderrAnsi, bool noColor)
+    public async Task NewApp_MissingLanguage_UsesWholeCommandCapabilities(bool input, bool stdoutAnsi, bool stderrAnsi, bool noColor)
     {
         using var stdout = new BufferedConsole(input, stdoutAnsi, noColor);
         using var stderr = new BufferedConsole(input, stderrAnsi, noColor);
@@ -47,10 +47,10 @@ public class PromptCapabilityConsumerTests
         localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
         var installed = Substitute.For<IInstalledBundleWorkloads>();
         installed.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
-        var command = new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
-            Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
-            new InstalledBundleScanner(installed), new InstalledProjectStackCatalog([stack]),
-            TemplateFixtures.CreateTemplaterFactory(home), [stack], new SystemFileSystem());
+        var workflow = new NewAppWorkflow(service, Substitute.For<IWorkloadHintRenderer>(),
+            new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings), new InstalledProjectStackCatalog([stack]),
+            Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(), new InstalledBundleScanner(installed));
+        var command = new NewAppCommand(new NewAppTemplateHandler(workflow, TemplateFixtures.CreateTemplaterFactory(home), new SystemFileSystem()), [stack]);
         string directory = Path.Combine(Path.GetTempPath(), $"func-5511-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
 

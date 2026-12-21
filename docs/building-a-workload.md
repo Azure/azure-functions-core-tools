@@ -1,6 +1,6 @@
 # Building a New Workload
 
-This guide walks through building a workload for the Azure Functions Core Tools v5 CLI. A workload is a NuGet package that the CLI loads at runtime to extend its behavior, most commonly to provide `func init` / `func new` support for a specific language stack (e.g. Node.js, Python, Java), but a workload can also contribute brand-new subcommands.
+This guide walks through building a workload for the Azure Functions CLI v5. A workload is a NuGet package that the CLI loads at runtime to extend its behavior, most commonly to provide `azfunc new app` / `azfunc new` support for a specific language stack (e.g. Node.js, Python, Java), but a workload can also contribute brand-new subcommands.
 
 > For the underlying on-disk and on-feed layout and the `kind` discriminator, see the [package layout proposal](../proposed/workload-package-layout.md). This guide describes the current workload SDK and stack contracts.
 
@@ -45,7 +45,7 @@ The CLI builds a `HostApplicationBuilder` at startup. Each installed workload is
      └── Call workload.Configure(builder)        ← workload registers services here
 3. CLI builds the root command tree from DI
      ├── Built-in commands resolve workload-contributed services they consume
-     │   (e.g. InitCommand consumes installed IProjectStack registrations)
+     │   (e.g. NewAppWorkflow consumes installed IProjectStack registrations)
      └── Every command registered through builder.RegisterCommand(...) is
          added as a root subcommand, tagged with the workload that registered it
 4. Command dispatch
@@ -60,8 +60,8 @@ The shape mirrors WebJobs' `IWebJobsStartup`. `Configure(FunctionsCliBuilder)` i
 3. If this package provides a project stack, declare its `StackIdentifier`, `Title`, and `Description` in the project
 4. Subclass `Workload`, register its stack and capabilities in `Configure`, and mark the assembly with `[assembly: CliWorkload<YourWorkload>()]`
 5. Let the workload SDK generate `workload.json`. A workload that only contributes commands does not need a stack
-6. Add a `README.md` next to the csproj — `Release.props` auto-includes it as `<PackageReadmeFile>` so it surfaces on NuGet feeds and in `func workload list`
-7. Build, package, and explicitly install your unsigned development package with `func workload install <path-to-nupkg> --allow-untrusted`. See [workload publisher trust](workload-publisher-trust.md).
+6. Add a `README.md` next to the csproj — `Release.props` auto-includes it as `<PackageReadmeFile>` so it surfaces on NuGet feeds and in `azfunc workload list`
+7. Build, package, and explicitly install your unsigned development package with `azfunc workload install <path-to-nupkg> --allow-untrusted`. See [workload publisher trust](workload-publisher-trust.md).
 
 ## Step 1: Create the Project
 
@@ -101,13 +101,15 @@ Create the `Workloads.Node.csproj`. The csproj is the single source of truth for
 </Project>
 ```
 
-`<StackIdentifier>` supplies `StackDescriptor.Identifier`, the stable spelling accepted by `func init --stack` and stored in `.func/config.json`. `WorkerRuntime` defaults to this ID. Override it when the host uses a different name: the Go workload declares `<StackIdentifier>go</StackIdentifier>` and `<WorkerRuntime>native</WorkerRuntime>`. `Title` is a human label, never an input alias.
+`<StackIdentifier>` supplies `StackDescriptor.Identifier`, the stable spelling accepted by `azfunc new app --stack` and stored in `.func/config.json`. `WorkerRuntime` defaults to this ID. Override it when the host uses a different name: the Go workload declares `<StackIdentifier>go</StackIdentifier>` and `<WorkerRuntime>native</WorkerRuntime>`. `Title` is a human label, never an input alias.
 
-The SDK projects this declaration into NuGet (`stack:<id>`, `alias:<id>`, `worker-runtime:<runtime>`, title and description) and into the package's `workload.json`. The CLI associates it with the **evaluated NuGet package ID**, not a naming convention. For example, a project may declare `<StackIdentifier>comet</StackIdentifier>` and `<PackageId>Contoso.DevKit</PackageId>`. It appears in `func workload search --stack` and installs with `func workload install Contoso.DevKit --exact`. Declaring a stack does not create a `func setup` dependency recipe.
+The SDK projects this declaration into NuGet (`stack:<id>`, `alias:<id>`, `worker-runtime:<runtime>`, title and description) and into the package's `workload.json`. The CLI associates it with the **evaluated NuGet package ID**, not a naming convention. For example, a project may declare `<StackIdentifier>comet</StackIdentifier>` and `<PackageId>Contoso.DevKit</PackageId>`. It appears in `azfunc workload search --stack` and installs with `azfunc workload install Contoso.DevKit --exact`. Declaring a stack does not create an `azfunc setup` dependency recipe.
 
 Search uses the `FuncCliWorkload` package type, not the optional `func-workload` tag. For searches over 1,000 results, the feed needs to confirm the package type in its results. Otherwise the CLI reports an error rather than scanning the whole feed or returning a partial inventory. Narrow the search or install a known package ID with `--exact`.
 
 Search reads metadata for the exact version and source. Installation captures the actual package manifest in that version's registry entry. Help and project commands use the installed descriptor without querying the feed. A preview can change its title while an installed stable version continues to show its own title.
+
+Before reading the workload manifest, installation checks the `.nuspec` package type version for `FuncCliWorkload` and `FuncCliWorkloadRidPackage`. This contract version is separate from the package release version. The CLI compares only the major and minor components, accepts `0.0` through `1.0` inclusive, and treats an omitted version as `0.0`.
 
 ### Runtime-specific workload packages
 
@@ -128,7 +130,7 @@ Set `RuntimeIdentifiers` when a workload's payload differs by platform. The Work
 - Implementation payloads ship under `tools/<rid>/` rather than `tools/any/`; the CLI derives the content root from the manifest's `runtimeIdentifier`.
 - Publish the pointer and every implementation at the same exact version and to the same feed. The CLI resolves only the mapped package ID at the pointer's exact version from the source that supplied the pointer.
 
-Users install, update, uninstall, and list the pointer identity. The CLI records the selected physical implementation and RID as ownership details; `func workload list --format json` exposes both logical and physical package IDs.
+Users install, update, uninstall, and list the pointer identity. The CLI records the selected physical implementation and RID as ownership details; `azfunc workload list --format json` exposes both logical and physical package IDs.
 
 > **Pack scope.** The package must contain the publish output (workload `.dll`, `.deps.json`, optional `.pdb`, every transitive managed dependency, and any `runtimes/<rid>/` assets the dependencies ship). Use the Workload SDK's `PackAsWorkload` targets rather than manually copying only the primary assembly when a workload has a runtime dependency closure.
 
@@ -363,9 +365,9 @@ public sealed class DurableWorkload : Workload
 }
 ```
 
-This produces `func durable get-instances`, `func durable start-new`, and so on. Reading parsed values goes through the supplied `FuncCommandInvocationContext` using the **same descriptor instance** the command exposes through `Options` / `Arguments` — descriptors are looked up by reference identity, so don't construct a new descriptor every time you read a value.
+This produces `azfunc durable get-instances`, `azfunc durable start-new`, and so on. Reading parsed values goes through the supplied `FuncCommandInvocationContext` using the **same descriptor instance** the command exposes through `Options` / `Arguments` — descriptors are looked up by reference identity, so don't construct a new descriptor every time you read a value.
 
-> The host wraps your `FuncCommand` in an internal adapter that carries the owning `WorkloadInfo`, so `func` can identify the source workload in collision warnings and diagnostics. Don't register raw `System.CommandLine.Command` services through `builder.Services` — the parser only consumes commands registered through `RegisterCommand`.
+> The host wraps your `FuncCommand` in an internal adapter that carries the owning `WorkloadInfo`, so `azfunc` can identify the source workload in collision warnings and diagnostics. Don't register raw `System.CommandLine.Command` services through `builder.Services` — the parser only consumes commands registered through `RegisterCommand`.
 
 ## Template Post Actions
 
@@ -390,12 +392,14 @@ exceptions propagate; they are not converted into successful actions.
 metadata: `ActionId`, `Args`, `Description`, `ManualInstructions`, and
 `ContinueOnError`. The CLI supplies a `PostAction` using the action's
 argument dictionary directly; key comparison follows that dictionary's comparer.
-`context.Outputs` is a `PostActionOutputs` containing `BasePath`,
+`context.Outputs` is a `PostActionOutputs` containing `OutputDirectory`,
 `PrimaryOutputs`, and `FileChanges`; output collections are independent,
-immutable snapshots. Each `TemplateFileChange` carries the template's
-`SourceRelativePath`, generated `TargetRelativePath`, and `Kind`.
-Both primary outputs and file-change target paths use `/` directory separators
-on all platforms. File changes describe effects evaluated by the engine, not a
+immutable snapshots. `OutputDirectory` is an `IDirectory` and each primary
+output is an `IFile` from the same `IFileSystem`; use those entries (and their
+`FileSystem`) for file access rather than raw paths. Each `TemplateFileChange`
+carries the template's `SourceRelativePath`, generated `TargetRelativePath`,
+and `Kind`. File-change target paths are relative to `OutputDirectory` and use
+`/` directory separators on all platforms. File changes describe effects evaluated by the engine, not a
 filesystem audit.
 Workloads need only the `Abstractions` reference: no `Microsoft.TemplateEngine`
 types, engine settings, or engine service providers cross the boundary.
@@ -420,8 +424,9 @@ When constructing `PostActionContext` in tests, pass a `PostAction` (for example
 `new PostAction(actionId, arguments)`), a `PostActionOutputs`, and the required
 `IConfiguration`, followed by the optional reporter. The old flat
 properties and constructors have been removed; use `context.Action.Args`
-instead of `context.Arguments`, and `context.Outputs.BasePath` instead of
-`context.OutputBasePath`.
+instead of `context.Arguments`, and `context.Outputs.OutputDirectory` instead of
+`context.OutputBasePath`. Use an in-memory `IFileSystem` to build the output
+directory and primary output files in tests.
 A directly constructed context returns false for host-default lookups; derive
 a test context and override `TryGetHostParamDefault` when needed. Reporter
 defaults to a no-op sink. The CLI and SDK share configuration abstractions and
@@ -430,13 +435,14 @@ change-token contracts with workloads; do not ship private copies of them.
 `context.Outputs.FileChanges` is an `ITemplateFileChangeList`.
 `context.Outputs.FileChanges.MatchSourcePattern(pattern)` applies template
 glob semantics to source-relative paths and returns the matching
-`TemplateFileChange` items. Use each item's `TargetRelativePath` to resolve its
-generated path. In tests, substitute `ITemplateFileChangeList` to control matches.
+`TemplateFileChange` items. Use `context.Outputs.OutputDirectory.GetFile(item.TargetRelativePath)`
+to resolve its generated file. In tests, substitute `ITemplateFileChangeList` to control matches.
 
 `context.GetConfiguredFiles("files")` resolves the named argument's source
-patterns to absolute generated paths. It supports semicolon-delimited strings
-or JSON arrays and accepts an optional target-path predicate.
-`context.TryGetConfiguredFiles("files", out var paths)` returns false when the
+patterns to generated `IFile` entries under `OutputDirectory`. It supports
+semicolon-delimited strings or JSON arrays and accepts an optional
+`Func<IFile, bool>` predicate.
+`context.TryGetConfiguredFiles("files", out var files)` returns false when the
 argument is absent or blank. It returns true with an empty list when no files
 match or source matching is unavailable.
 
@@ -445,7 +451,7 @@ the action ID, selects configured `files`, and attempts each unique target.
 Configured patterns that match no files fail without falling back. When `files`
 is absent or blank, `TryFindTargets` defaults to primary outputs; override it to
 choose different targets or report a discovery failure. Implement `CanProcess`
-for the supported template tags and `RestoreAsync` for one target; return false
+for the supported template tags and `RestoreAsync(context, IFile target, cancellationToken)` for one target; return false
 for expected restore failures.
 
 For the standard add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`),
@@ -455,7 +461,7 @@ workload's `PostActionReference` subtype. It validates the required `reference` 
 `targetFiles`. If that argument is absent or blank, it calls the virtual
 `TryFindTargets`, which finds nothing by default. If configured patterns match
 no generated files, processing fails rather than discovering a different
-target. Duplicate target paths are processed once. Targets are processed in
+target. Duplicate targets (by full path) are processed once. Targets are processed in
 order, stopping at the first failure. In the workload processor's constructor,
 declare supported reference types and their methods:
 
@@ -465,8 +471,8 @@ RegisterReferenceHandlers(
     ("project", AddProjectReferenceAsync));
 ```
 
-Each method takes `(PostActionContext context, string targetPath,
-PostActionReference reference, CancellationToken cancellationToken)` and returns
+Each method takes `(PostActionContext context, IFile target,
+TReference reference, CancellationToken cancellationToken)` and returns
 `Task<bool>`. Type names are matched case-insensitively; blank names, null
 handlers, and duplicate names are rejected. The base class defines no reference
 types. Unregistered types report an unsupported-reference error. Handlers own
@@ -586,14 +592,14 @@ to try another processor after possible side effects. Manual instructions and
 `continueOnError` apply as for other post-action failures. Predicate exceptions
 propagate just like unexpected execution exceptions.
 
-`func init` and `func new` dispatch post actions after successful template
+`azfunc new app` and `azfunc new` dispatch post actions after successful template
 creation; registering a processor makes it available to both commands. Dry runs
 never evaluate predicates or execute processors.
 
 Both commands take `--allow-scripts yes|no|prompt` for 'Run script' post actions:
 `yes` runs them without asking, `no` skips them, and `prompt` asks before each
 script. Without the option, the CLI prompts on interactive consoles and skips
-otherwise; `func new` also skips with `--non-interactive` or `--format json`. A
+otherwise; `azfunc new` also skips with `--non-interactive` or `--format json`. A
 skipped script shows its manual instructions and command, keeps the created files,
 and fails neither command. The CLI applies this policy whichever processor handles
 the action; it is consent, not a sandbox, so an allowed script runs with the
@@ -604,7 +610,7 @@ user's permissions.
 For init, put workload-specific parameters and aliases in template metadata. The CLI
 binds them to the selected template; the stack selector never receives a `ParseResult`.
 
-`func run` / `func start` still groups contributed options under `Stack.Descriptor.DisplayName`.
+`azfunc run` / `azfunc start` still groups contributed options under `Stack.Descriptor.DisplayName`.
 Stack headings follow the general `Options` section in ordinal, case-insensitive
 alphabetical order; options within each group retain their registration order.
 Return canonical options from the start registry so shared options remain general.
@@ -675,16 +681,16 @@ the outer pointer package.
 By default `DeployForDebug` is **deploy-only**: it errors if no install of
 `<id>@<version>` exists at the resolved home. This is intentional. The
 install state of the home is part of what you're debugging (e.g. "what does
-`func run` do when only the stack is installed and the worker is missing?"),
+`azfunc run` do when only the stack is installed and the worker is missing?"),
 so the target won't silently mutate it.
 
 Pass `-p:FuncCliEnsureWorkloadInstalled=true` to opt into a one-time pack +
-`func workload install` when the install is missing. Subsequent runs
+`azfunc workload install` when the install is missing. Subsequent runs
 detect the install and skip straight to the copy.
 
 Publisher verification also applies to that install step. For unsigned local
 builds, explicitly preinstall the package with
-`func workload install <path-to-nupkg> --allow-untrusted` in the same
+`azfunc workload install <path-to-nupkg> --allow-untrusted` in the same
 `FUNC_CLI_WORKLOADS_HOME` first. The debug target does not bypass publisher trust.
 
 If the installed `workload.json` is missing or differs from the build, both
@@ -696,9 +702,9 @@ worker runtime, title or description, use a new package version or point
 
 Two profiles wrap the two modes:
 
-- **Run func cli (debug workload)** uses `-t:DeployForDebug` only. Expects
+- **Run azfunc (debug workload)** uses `-t:DeployForDebug` only. Expects
   you to have set up the home you want to test against.
-- **Run func cli (debug workload, auto-install)** adds
+- **Run azfunc (debug workload, auto-install)** adds
   `-p:FuncCliEnsureWorkloadInstalled=true`. Good for the first iteration on
   a fresh `.debug-workloads/` when the package satisfies publisher trust.
   For unsigned local builds, use the explicit preinstall step above.
@@ -715,14 +721,14 @@ loads.
 ### Bootstrapping richer scenarios
 
 The auto-install mode only installs the workload you picked. For end-to-end
-runs (`func run`) you also need a host and the matching language worker
+runs (`azfunc run`) you also need a host and the matching language worker
 installed, since workload installs are not transitive today. Three recipes:
 
 - **Rebuild preinstalled workloads**: `eng/scripts/debug-workloads.ps1`
   drives `DeployForDebug` for workloads in the repo, using
   `.debug-workloads/` so VS Code F5 finds them. For unsigned local builds,
   first pack and explicitly install every workload you intend to deploy with
-  `func workload install <path-to-nupkg> --allow-untrusted`, using
+  `azfunc workload install <path-to-nupkg> --allow-untrusted`, using
   `FUNC_CLI_WORKLOADS_HOME` set to that same directory. Use the file-based
   recipe below as a starting point.
   ```bash
@@ -740,12 +746,12 @@ installed, since workload installs are not transitive today. Three recipes:
   dotnet pack src/Workloads/Host/Workloads.Host.csproj                -c Debug -o /tmp/funcpkgs
   dotnet pack src/Workloads/Workers/Node/Workloads.Workers.Node.csproj -c Debug -o /tmp/funcpkgs
   export FUNC_CLI_WORKLOADS_HOME="$PWD/.debug-workloads"
-  ./out/bin/Func/debug/func workload install /tmp/funcpkgs/Azure.Functions.Cli.Workloads.Host.*.nupkg --allow-untrusted
-  ./out/bin/Func/debug/func workload install /tmp/funcpkgs/Azure.Functions.Cli.Workloads.Workers.Node.*.nupkg --allow-untrusted
+  ./out/bin/Func/debug/azfunc workload install /tmp/funcpkgs/Azure.Functions.Cli.Workloads.Host.*.nupkg --allow-untrusted
+  ./out/bin/Func/debug/azfunc workload install /tmp/funcpkgs/Azure.Functions.Cli.Workloads.Workers.Node.*.nupkg --allow-untrusted
   ```
 - **All workloads via a local feed**: see the `build-workloads` skill in
   `.github/skills/build-workloads/`. Use this when what you're testing is
-  `func workload install` itself (feed resolution, manifest behaviour, etc.).
+  `azfunc workload install` itself (feed resolution, manifest behaviour, etc.).
   Otherwise the script above is faster.
 
 Once bootstrapped, every F5 redeploys only the workload you're iterating on

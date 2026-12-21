@@ -8,7 +8,7 @@ namespace Azure.Functions.Cli.Common;
 internal static class Constants
 {
     public const string ProductName = "Azure Functions CLI";
-    public const string CliName = "func";
+    public const string CliName = "azfunc";
     public const string AzureFunctionsUrl = "https://azure.microsoft.com/services/functions/";
     public const string DocsUrl = "https://aka.ms/func-cli";
     public const string GitHubUrl = "https://github.com/Azure/azure-functions-core-tools";

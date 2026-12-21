@@ -4,10 +4,10 @@
 
 ## Overview
 
-The Template Engine lets `func init` create a Functions project and `func new` add a function using installed templates.
+The Template Engine lets `azfunc new app` create a Functions project and `azfunc new` add a function using installed templates.
 The current command integrations are not, by themselves, release qualification for the broader proposed design.
 
-The initial goal is a working local journey: `func init` creates a valid project; `func new` adds a parameterized function; the Functions Host discovers that function. A small set of representative templates can establish this integration before the complete template catalog is migrated. This is not, by itself, release qualification.
+The initial goal is a working local journey: `azfunc new app` creates a valid project; `azfunc new` adds a parameterized function; the Functions Host discovers that function. A small set of representative templates can establish this integration before the complete template catalog is migrated. This is not, by itself, release qualification.
 
 ## Current foundation
 
@@ -18,17 +18,17 @@ Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter a
 Bundled templates share a display name and `groupIdentity` per family across all stacks and languages: `Azure.Functions.Cli.Project`
 for projects, `Azure.Functions.Cli.HttpTrigger` for HTTP triggers, and equivalent groups for other trigger families.
 Project short names are `func-proj` plus the canonical language name: `csharp`, `fsharp`, `go`, `java`, `javascript`,
-`typescript`, `powershell`, or `python`. Concrete template identities remain distinct. `func templates list`
+`typescript`, `powershell`, or `python`. Concrete template identities remain distinct. `azfunc new list`
 collapses each explicit group into one row within its type's table; JSON output keeps one entry per template.
 
-`func templates list` evaluates native constraints before grouping and hides templates with any result other than
+`azfunc new list` evaluates native constraints before grouping and hides templates with any result other than
 `Allowed`. Its `func-stack` evaluation checks only whether the named CLI stack is installed, ignoring project facts
 and attribute comparisons while retaining declaration validation. `--ignore-constraints` skips constraint evaluation
 entirely, with no per-template warnings; it does not expose host-hidden templates. If constraints hide all matching
 templates, table output reports the hidden-template count and suggests that switch. JSON retains its array shape
 and emits no hint.
 
-`func init` resolves an explicit template short name or asks `IProjectStack.GetInitTemplateAsync` for the default identity, then resolves the exact identity for the selected language, evaluates native constraints, binds host aliases, dry-runs validation, and instantiates the result. Creation requires a template with no handwritten fallback. Unnamed adoption may select no template or an operation-specific template that only adds files. `func new` uses the item-template discovery API. A workload's optional `templateRoot` is persisted in the workload store and exposed to the engine as a read-only source without managed installation. Selected-content integrity and private rendering remain proposed work.
+`azfunc new app` asks `IProjectStack.GetInitTemplateAsync` for the default template identity, then resolves that identity for the selected language, evaluates native constraints, binds host aliases, dry-runs validation, and instantiates the result. Named project templates use `azfunc new <template>` or `azfunc new create <template>`. Creation requires a template with no handwritten fallback. Unnamed adoption may select no template or an operation-specific template that only adds files. `azfunc new` uses the item-template discovery API. A workload's optional `templateRoot` is persisted in the workload store and exposed to the engine as a read-only source without managed installation. Selected-content integrity and private rendering remain proposed work.
 
 <a id="end-to-end-proof"></a>
 
@@ -58,9 +58,9 @@ The proposed command-facing flow is:
 | Template Engine internals | Use Microsoft.TemplateEngine facilities for metadata, authored parameter semantics, and rendering. Keep engine resources within the command-scoped templater. |
 | Content producers and workload installation | Build and package templates. A workload declares an optional `templateRoot`; installation persists it and extracts the package payload. The engine reads each active workload's root in place, so install, update and uninstall need no template registration step. |
 
-The CLI flow captures command and project context for `func init`. The current `Templater` accepts a context and passes it and the DI-registered engine components to the func host. Template-driven project initialization uses package-manager filtering and `TemplateCreator` dry-run/instantiation; it does not introduce catalog, group, or resolved-template types.
+The CLI flow captures command and project context for `azfunc new app`. The current `Templater` accepts a context and passes it and the DI-registered engine components to the CLI template host. Template-driven project initialization uses package-manager filtering and `TemplateCreator` dry-run/instantiation; it does not introduce catalog, group, or resolved-template types.
 
-`FuncTemplateInfo` keeps the original engine template available as `Template` and forwards its metadata, including `HostConfigPlace`. Its factory parses host configuration before construction, and the read-only `HostData` remains usable without an open mount. `TemplateResolutionResult` currently holds the discovered candidates; it does not group or select them. Catalogs, groups, and resolved templates remain design concepts for later work, not current types.
+`FuncTemplateInfo` keeps the original engine template available as `Template` and forwards its metadata, including `HostConfigPlace`. Its `Type` property classifies the engine's `type` tag as `Item`, `Project`, or `Unknown` without changing the original tag. Its factory parses host configuration before construction, and the read-only `HostData` remains usable without an open mount. `TemplateResolutionResult` currently holds the discovered candidates; it does not group or select them. Catalogs, groups, and resolved templates remain design concepts for later work, not current types.
 
 For later selection, the proposed design calls for immutable catalog and group views and one canonical representation of parameter metadata. Only an exact selection issued by the `Templater` should be invoked. Selections from another command scope, or selections that are stale or disposed, must fail.
 
@@ -72,7 +72,7 @@ These are responsibilities and useful object-model concepts, not a requirement t
 
 ## Installed sources, hive, and cache
 
-`Templater.ListAsync` lists the templates found in the roots that active workloads declare, plus packages installed in the isolated CLI hive. `func templates list` uses this discovery path; `func init` and `func new` use the filtered project- and item-template APIs respectively.
+`Templater.ListAsync` lists the templates found in the roots that active workloads declare, plus packages installed in the isolated CLI hive. `azfunc new list` uses this discovery path; `azfunc new app` and `azfunc new` use the filtered project- and item-template APIs respectively.
 
 `TemplaterFactory` uses `<CLI home>/templates` for `EngineEnvironmentSettings`. Microsoft.TemplateEngine stores `templatecache.json` under its host-version settings directory inside that hive. Its managed provider also keeps installed-package state in the hive. Workload payloads remain in the workload store; exposing them through a read-only provider still uses the same engine and hive. There is no second CLI-owned template inventory or cache.
 
@@ -97,11 +97,11 @@ The workload provider does not watch for mutations during an existing command. I
 | --- | --- |
 | Workload acquisition, extraction, ownership, active-version selection, and declared roots | CLI workload infrastructure |
 | Mount folders/archives, find template definitions, parse native template metadata, build/reuse the local cache, and normalize duplicate identities | Microsoft.TemplateEngine |
-| Native filtering, parameter evaluation, and instantiation APIs | Microsoft.TemplateEngine; `func init` and `func new` use them |
+| Native filtering, parameter evaluation, and instantiation APIs | Microsoft.TemplateEngine; `azfunc new app` and `azfunc new` use them |
 | Project/Stack context, supported command behavior, prompts, errors, destination permissions, and explicitly supported follow-up work | CLI commands and services |
-| Standalone NuGet template acquisition, managed-package state, install/uninstall, and archive mounting | Microsoft.TemplateEngine's managed provider, called by `func templates install/uninstall` |
+| Standalone NuGet template acquisition, managed-package state, install/uninstall, and archive mounting | Microsoft.TemplateEngine's managed provider, called by `azfunc new install/uninstall` |
 | Constraint eligibility | Native constraint manager and `func-stack` component |
-| Remote template index client and `func templates search` UX | CLI `TemplateSearchCatalog` acquires the typed index; `TemplateSearch` queries it; index production is separate |
+| Remote template index client and `azfunc new search` UX | CLI `TemplateSearchCatalog` acquires the typed index; `TemplateSearch` queries it; index production is separate |
 
 The engine's native scanner validates its template format and filters invalid templates while reporting diagnostics;
 cached listing is not a fail-closed package-validation API. `WorkloadTemplateSource` checks declared directories, not
@@ -131,7 +131,7 @@ The historical source analysis above used Microsoft.TemplateEngine **10.0.301**:
 
 ## Selection and parameters
 
-Project initialization resolves the exact identity returned by `IProjectStack.GetInitTemplateAsync` and binds `func.host.json` aliases against that template's native parameters. The current `func new` flow filters item templates by
+Project initialization resolves the exact identity returned by `IProjectStack.GetInitTemplateAsync` and binds `func.host.json` aliases against that template's native parameters. The current `azfunc new` flow filters item templates by
 effective project language before matching an explicit identity or short name, or presenting an interactive choice.
 Broader selection and parameter-evaluation requirements remain proposed; selection must preserve the user's choice:
 
@@ -142,7 +142,7 @@ Broader selection and parameter-evaluation requirements remain proposed; selecti
 - A catalog entry describes a candidate. Only the exact resolved candidate within its valid command scope may be invoked.
 
 For richer selection, group variants only by explicit GroupIdentity; an ungrouped template is an identity-keyed
-singleton. For `func new`, the Template Engine filters by item type, effective language and exact identity.
+singleton. For `azfunc new`, the Template Engine filters by item type, effective language and exact identity.
 Only if no identity matches does it query for an exact short name. Both comparisons are ordinal and case-insensitive;
 partial matches and display names are not selectors. Duplicate
 identities have already been resolved by the native precedence described above; cached listing cannot report every
@@ -150,9 +150,9 @@ original declaration. An alias matching one variant does not widen to its siblin
 establish a family. Preserve established supported IDs and known aliases; changes to alias, case or precedence policy
 require agreement. A concrete catalog selection stays pinned to its issued candidate; family selection is explicit.
 
-`func init` and `func new` evaluate the selected template against one captured context before preflight or any destination
-change. Failed, restricted, unknown, and unevaluated required constraints block creation, even when `func new --force` is used.
-The native duplicate-identity precedence is unchanged. Constraint-based item listing in `func new` remains a separate increment.
+`azfunc new app` and `azfunc new` evaluate the selected template against one captured context before preflight or any destination
+change. Failed, restricted, unknown, and unevaluated required constraints block creation.
+The native duplicate-identity precedence is unchanged. Constraint-based item listing in `azfunc new` remains a separate increment.
 
 ### Stack constraints and attributes
 
@@ -178,7 +178,7 @@ The entry key (`stack` above) is arbitrary. `name` is the CLI stack ID, matched 
 When a template has no `func-stack` constraint, the CLI synthesizes a stack-only constraint from its nonblank
 `stack` tag, with no version or attribute requirements. Authored `func-stack` constraints are preserved, including
 invalid declarations; templates without a stack tag receive no synthesized constraint. Synthesis uses the existing
-constraint evaluator. Creation compares project facts; `func templates list` supplies installed-stack context instead.
+constraint evaluator. Creation compares project facts; `azfunc new list` supplies installed-stack context instead.
 
 The Template Engine loads and evaluates the declarations; the CLI adds no separate shape check. A constraint whose
 `type` names no registered constraint is `NotEvaluated`. Within a `func-stack` entry, missing or non-object `args`,
@@ -213,15 +213,15 @@ for every template run and are never persisted by the CLI:
   `The template requires attribute 'programmingModel' = 'v4'; this project has 'V4'.`
 
 `Allowed` proceeds without a constraint error. A stack or value mismatch is `Restricted` and names the required
-and actual values. `NotEvaluated` with **"Run 'func init' first."** means there is no project context.
-A new `func init` has that context: before its first configuration write, it evaluates project templates with the
+and actual values. `NotEvaluated` with **"Run 'azfunc new app' first."** means there is no project context.
+A new `azfunc new app` has that context: before its first configuration write, it evaluates project templates with the
 selected stack, language, and detected attributes, so a matching constraint is `Allowed` with no `.func/config.json`
 yet.
 A missing attribute produces `NotEvaluated` with the guidance
 **`Verify the project files and installed stack workload, or choose a compatible template.`**
 Init and new print the template identity, constraint type, native status, reason, and available guidance, then exit 1.
-`func new` resolves a project before evaluation, so its selected-template path does not show **"Run 'func init' first."**
-**`func new --force` never bypasses a constraint.**
+`azfunc new` resolves a project before evaluation, so its selected-template path does not show **"Run 'azfunc new app' first."**
+**Creation reserves `--force` and does not allow overwrites.**
 
 `IProjectStack.ReadProjectAttributesAsync` receives the target working directory and reads facts only from its existing
 project files, without side effects. It never infers values from CLI options, defaults, or the selected language.
@@ -238,7 +238,7 @@ in `package.json` `dependencies`, `devDependencies`, or `optionalDependencies`. 
 unsupported versions, or conflicting declarations omit the attribute, including when an optional dependency overrides
 a conflicting dependency. An unreadable or malformed `package.json` fails detection. Detection is not cached, so a
 manual dependency change is reflected on the next template run.
-Bundled JavaScript and TypeScript item templates require `programmingModel` = `v4`, so `func new` refuses
+Bundled JavaScript and TypeScript item templates require `programmingModel` = `v4`, so `azfunc new` refuses
 to add them to v3 projects or projects whose model cannot be determined. Node project templates do not
 require an existing programming model.
 
@@ -271,10 +271,10 @@ constraints/bindings. No CLI stack table or new CLI code is required. Model sele
 workload facts use canonical lowercase values such as `v4` and `v2`. Stacks should derive attributes from project
 files instead of persisting duplicate metadata that can become stale; a stack owns any persistence it chooses.
 
-Template-specific options vary by candidate. After selecting the template, `func new` re-parses the tokens it did not
+Template-specific options vary by candidate. After selecting the template, `azfunc new` re-parses the tokens it did not
 bind against the options that template authors in `func.host.json` `symbolInfo` (`TemplateArgumentBinder`) and passes
 the bound values to the Template Engine. An unrecognized option exits 1 and lists the selected template's options (or
-states that it has none). A template option cannot redefine a `func new` option; such a template fails before writing.
+states that it has none). A template option cannot redefine an `azfunc new` option; such a template fails before writing.
 The template belongs before template-specific options. The broader design for candidate-specific
 validation before choosing a variant remains proposed work.
 
@@ -282,7 +282,7 @@ The CLI preserves template-specific arguments as an immutable sequence for each 
 
 Before selecting a final variant, the CLI checks the arguments against each eligible candidate. It retains the reason when a candidate is rejected. Candidates with missing values that can be supplied through prompting remain eligible for interactive selection.
 
-The existing `func new` grammar remains unchanged. Unsupported `--path`, `--dry-run`, and `-name` options retain their current diagnostics for that command, including existing help and `--` behavior. Template aliases must not reinterpret reserved CLI options.
+The existing `azfunc new` grammar remains unchanged. Unsupported `--path`, `--dry-run`, and `-name` options retain their current diagnostics for that command, including existing help and `--` behavior. Template aliases must not reinterpret reserved CLI options.
 
 After selection, Microsoft.TemplateEngine evaluates authored parameter semantics, including conditional requirements, enabled or disabled parameters, and dependent defaults. The CLI owns input provenance and prompting, not a second expression evaluator. Preserve the distinction between omitted, explicitly empty, repeated, and explicitly supplied default-equal values. Reject conflicting explicit assignments. Prompt only for active required inputs that remain unresolved; noninteractive calls fail with actionable missing-input diagnostics.
 
@@ -302,13 +302,13 @@ The proposed rendering path uses the installed workload content mounted by Micro
 
 The exact Microsoft.TemplateEngine mount and invocation API is still to be qualified. Use the existing engine APIs through the command-scoped `Templater` rather than introducing a second engine or a separate lifecycle framework.
 
-Render into command-scoped private temporary output within defined asset and expansion limits. Return bounded planned file bytes, explicit directories and diagnostics; these are not completed destination effects. Preserve the supported func host bindings, but do not execute unapproved custom bind sources. Reject unsupported effects before touching the destination. Rendering failures must not become empty success, and unexpected internal errors remain distinct from invalid user input.
+Render into command-scoped private temporary output within defined asset and expansion limits. Return bounded planned file bytes, explicit directories and diagnostics; these are not completed destination effects. Preserve the supported CLI host bindings, but do not execute unapproved custom bind sources. Reject unsupported effects before touching the destination. Rendering failures must not become empty success, and unexpected internal errors remain distinct from invalid user input.
 
 <a id="post-actions"></a>
 
 ## Post actions
 
-`PostActionDispatcher` (`src/Func/Templates/PostActions/`) processes a creation result's post actions in declared order. `func init` invokes it after successful template generation for creation or adoption. No stack setup callback follows it. `func new` dispatches them after successful creation in plain and JSON output modes; JSON reports the overall result and routes dispatcher diagnostics to stderr.
+`PostActionDispatcher` (`src/Func/Templates/PostActions/`) processes a creation result's post actions in declared order after successful project or item generation. No stack setup callback follows it.
 
 - Call `templater.ProcessPostActionsAsync(selectedTemplate, creationResult, isDryRun, [allowRunScripts,] cancellationToken)` to resolve the dispatcher from the template engine components and run it. Supply the exact selected template, not a rediscovered sibling or ambient project context. `AddTemplating()` registers the dispatcher with dependency injection and the engine.
 - Core actions resolve through the engine by `actionId`. Core processors implement the internal `ICorePostActionProcessor` and use `services.AddTemplateComponent<ICorePostActionProcessor, T>()`. `AddTemplating()` registers the run-script processor described below.
@@ -328,7 +328,7 @@ Render into command-scoped private temporary output within defined asset and exp
   is case-insensitive, and unregistered types report an unsupported-reference error. Type-specific reporting and
   project-reference rename resolution belong to the workload handlers.
 - `PostActionContext` inherits `TemplateContext`, which supplies `Configuration`, `Reporter`, and virtual `TryGetHostParamDefault(name, out value)`. An internal engine-backed subtype forwards host-default lookups without exposing engine types. Host parameters such as `WorkingDirectory` and `func:stack` are separate from configuration, and arbitrary host parameter names are supported.
-- `PostActionContext.Action` is a CLI-owned `PostAction` record with `ActionId`, `Args`, `Description`, `ManualInstructions`, and `ContinueOnError`, directly using the engine's argument dictionary. `PostActionContext.Outputs` groups `BasePath`, `PrimaryOutputs`, and `FileChanges` in a `PostActionOutputs`. The context constructor accepts these grouped objects, configuration, and an optional reporter; the old flat properties and constructor are removed.
+- `PostActionContext.Action` is a CLI-owned `PostAction` record with `ActionId`, `Args`, `Description`, `ManualInstructions`, and `ContinueOnError`, directly using the engine's argument dictionary. `PostActionContext.Outputs` groups `OutputDirectory` (an `IDirectory`), `PrimaryOutputs` (`IFile` entries), and `FileChanges` in a `PostActionOutputs`. The context constructor accepts these grouped objects, configuration, and an optional reporter; the old flat properties and constructor are removed.
 - `TemplateContext.Configuration` is a per-action `IConfiguration` snapshot of the engine's environment variables, including engine overrides. Keys are case-insensitive and `__` becomes `:` for hierarchical lookup. When keys normalize to the same name, the last enumerated value wins. Writes affect only that action's configuration, not the engine or other actions. The getter-only property does not make `IConfiguration` read-only.
 - `TemplateContext.Reporter` uses the shared `IFunctionsReporter` contract and `FunctionsReportSeverity` enum, also used for project host-run reporting. The CLI writes workload post-action status as a hint and log lines at Info, Warning, or Error severity through the interaction service; Info lines are written as plain text.
 - Configuration abstractions and `Microsoft.Extensions.Primitives` (for `IChangeToken`) are host-unified across workload load contexts and excluded from workload packages. Configuration snapshots require no appsettings files or new application configuration sources. Host-default lookups remain live for the owning templater's lifetime; contexts must not be retained beyond post-action execution.
@@ -344,7 +344,7 @@ Render into command-scoped private temporary output within defined asset and exp
 - A `false` execution result reports failure without trying another processor after potential side effects. Unexpected predicate and execution exceptions propagate, as does cancellation.
 - When no processor is found, or a processor returns `false`, the dispatcher reports the failure with the action's description and manual instructions, if any. A failure remains in the aggregate status; `continueOnError` controls whether later actions run.
 - Dry runs list the actions that would run without evaluating predicates or executing processors.
-- `ProcessStartPostActionProcessor` handles the 'Run script' action (`3A7C4B45-1F5D-4A30-959A-51B88E82B5D2`), ported from the .NET SDK. It supports the `executable`, `args`, `redirectStandardOutput` and `redirectStandardError` arguments. The executable resolves from the output directory first, then `PATH`, and runs with the output directory as its working directory. Output streams are redirected unless set to `"false"`, and are shown only when the command fails. When `func new --format json` reserves stdout for its result, standard output that a template sets to `"false"` is still captured and written to stderr after the command succeeds. A nonzero exit fails the action.
+- `ProcessStartPostActionProcessor` handles the 'Run script' action (`3A7C4B45-1F5D-4A30-959A-51B88E82B5D2`), ported from the .NET SDK. It supports the `executable`, `args`, `redirectStandardOutput` and `redirectStandardError` arguments. The executable resolves from the output directory first, then `PATH`, and runs with the output directory as its working directory. Output streams are redirected unless set to `"false"`, and are shown only when the command fails. A nonzero exit fails the action.
   On Windows, as with `dotnet new`, a bare name such as `npm` does not find `npm.cmd`. Even `npm.cmd` on `PATH` can run with incorrect script-relative paths, so use its full path or set `executable` to `cmd.exe` and `args` to `/d /c npm ...`. A `.cmd` file in the output directory resolves by its exact filename, including the extension.
 - The dispatcher authorizes every 'Run script' action, whichever processor handles it, using `AllowRunScripts`: `Yes` runs it, `No` declines it, and `Prompt` shows the description and exact command before asking. `Prompt` also declines safely when no interactive console is available. Without an explicit policy, it prompts on interactive consoles and declines otherwise. A declined action shows its manual instructions and command, and contributes `Cancelled` rather than `Failure`. This consent check is not a sandbox.
 
@@ -357,19 +357,21 @@ The .NET stack workload supplies the standard NuGet restore processor (`210D431B
 declared by its bundled project template. Its `files` argument matches source paths with `dotnet new` semantics;
 primary outputs are used only when `files` is absent or blank. It also supplies the add-reference processor
 (`B17581D1-C5C9-4489-8F0A-004BE667B814`), declared by its bundled trigger templates, which runs `dotnet add` with
-`dotnet new` target discovery. The dispatcher runs during `func init` and, after creating the item, during `func new`.
+`dotnet new` target discovery. The dispatcher runs during `azfunc new app` and, after creating the item, during `azfunc new`.
 
-`func init --allow-scripts yes|no|prompt` and `func new --allow-scripts yes|no|prompt` set the `AllowRunScripts` policy described above for 'Run script' post-actions. Omitting it preserves the console-dependent default above. `func new` treats `--non-interactive` and `--format json` as unable to prompt, so `prompt` (or no option) declines there. The option is CLI-owned, not a template parameter. For `func init`, it applies to both creation and adoption templates, including missing-language completion; configuration-only adoption runs no post-actions.
+`--allow-scripts yes|no|prompt` sets the `AllowRunScripts` policy described above for 'Run script' post-actions. Omitting it preserves the console-dependent default. With `--non-interactive`, `prompt` (or no option) declines without prompting. The option is CLI-owned and applies to project or item creation, adoption, and missing-language completion when a template is used.
 
 See [workload authoring](../building-a-workload.md#template-post-actions) for registration, context, reporting, and lifetime details.
 
 <a id="non-force-init"></a>
 
-## `func init`
+## `azfunc new app`
 
-`InitCommand` resolves the installed stack, canonical language, and project state before writes. Without a template name, `TemplatedInitHandler` calls `IProjectStack.GetInitTemplateAsync` once with a `ProjectInitContext`: operation, resolved language, directory, and optional project name. The operation is `Create` for new projects and `Adopt` for adoption or missing-language completion. Selection is read-only and returns an exact `template.json` identity; the CLI does not infer a `func-{stack}` short name.
+`NewAppWorkflow` resolves the installed stack, canonical language, and project state before writes. Without a template name, `NewAppTemplateHandler` calls `IProjectStack.GetInitTemplateAsync` once with a `ProjectInitContext`: operation, resolved language, directory, and optional project name. The operation is `Create` for new projects and `Adopt` for adoption or missing-language completion. Selection is read-only and returns an exact `template.json` identity; the CLI does not infer a `func-{stack}` short name.
 
-The grammar is `func init [template-name] [--output|-o <path>] [options]`. The output defaults to the current directory, and the name must precede template-specific options. A positional value is a template name, not a path: use `func init --output my-app` to scaffold into a new or empty `my-app` directory. Explicit names match installed project-template short names exactly, ignoring case. Their `stack` and `language` tags are matched against installed stack descriptors; `--stack` and `--language` constrain the candidates. An absent stack tag uses normal stack selection, limited to installed stacks that support the template's language. Ambiguous choices prompt interactively or fail with guidance. Omit the template name to adopt or repair an eligible project. The chosen identity is resolved again in the final output, stack, and language context.
+`azfunc new app [--output|-o <path>] [options]` takes no positional template name; it selects the default template, adopts an existing project, or fills in its missing language. Use `azfunc new <template> --output <path>` or `azfunc new create <template> --output <path>` to select a named project template by name, identity, or short name (case-insensitive). A subcommand or template name must immediately follow `azfunc new`; for the explicit `create` route, the template name must immediately follow `create`. Options come after the command or template name. Named templates cannot adopt or repair an existing project. The output defaults to the current directory.
+
+The CLI matches `--language`/`-l` (ID or alias) and optional `--stack` against installed stacks and template tags, while respecting existing project signals. If a choice is needed, it prompts once with eligible installed languages. If the language still matches multiple stacks, it asks the user to retry with `--stack`. The chosen template identity is resolved again in the final project context.
 
 Templates own parameter definitions, aliases, defaults, and native post-actions:
 
@@ -380,11 +382,11 @@ Templates own parameter definitions, aliases, defaults, and native post-actions:
 
 Execution proceeds through selection, live attribute detection, constraint evaluation, argument binding, dry run, destination preparation (creation only), CLI stack/language configuration persistence, native generation, post-action dispatch, cancellation checking, and success. After the dry run, init rejects planned output under `.func/` or outside the project folder before changing the destination or writing configuration. This check resolves `.` and `..` segments but does not follow links or junctions or resolve Windows short names. Preflight never runs post-actions. Null adoption selections skip the engine entirely. A failed or unsupported action exits 1 with diagnostics/manual instructions and leaves generated content in place; a declined script alone does not fail init. Unexpected exceptions and cancellation propagate. No stack configuration callback, option registration, or handwritten scaffolding remains.
 
-Only `IProjectStackConfiguration` writes `.func/config.json`, preserving unrelated keys when completing a missing language. A configuration failure prevents template generation. A later template failure can leave configuration and partial additions behind. To retry a failed scaffold, run `func init` with `--output` pointing to a new or empty directory. For adoption failures, review the added files and complete adoption manually. Generation still refuses to overwrite a file that appears after preflight. #6022 tracks transactional replacement of newly created projects; this migration does not add rollback. PowerShell's shipped template package is currently a placeholder, so its creation fails until a compatible project template is installed. Workloads must rebuild against the changed stack contract.
+Only `IProjectStackConfiguration` writes `.func/config.json`, preserving unrelated keys when completing a missing language. A configuration failure prevents template generation. A later template failure can leave configuration and partial additions behind. To retry a failed scaffold, run `azfunc new app` with `--output` pointing to a new or empty directory. For adoption failures, review the added files and complete adoption manually. Generation still refuses to overwrite a file that appears after preflight. #6022 tracks transactional replacement of newly created projects; this migration does not add rollback. Workloads must rebuild against the changed stack contract.
 
 The proposed template-based path for creating a project for a selected Stack and language is:
 
-1. Parse the existing `func init` options and inspect the destination.
+1. Parse the existing `azfunc new app` options and inspect the destination.
 2. Resolve adoption and configuration repair using the optional operation-specific template selection above.
 3. For new scaffolding, resolve the Stack, language, and template parameters before any writes.
 4. Resolve the selected exact project-template identity; validate parameters and selected content.
@@ -396,81 +398,72 @@ An occupied directory that is **not** already a Functions project can be scaffol
 
 Invalid CLI configuration is reported without replacing it.
 
-## `func new`
+## `azfunc new`
 
-`func new` skips first-run setup. It resolves the target as an initialized Functions project and fails without
-initializing or modifying an unrecognized project. `--list` remains temporarily unavailable.
+`azfunc new` and `azfunc new create` skip first-run setup and require a template name.
+Outside an initialized project, an exact reference to an installed project template can enter project creation, and the destination must be
+new or empty. Asking for an installed item outside a project reports `azfunc new app` guidance without
+initializing anything.
 
-The implemented `func new` path adds a function to an existing, initialized Functions project. It resolves the
+The implemented `azfunc new` path adds a function to an existing, initialized Functions project. It resolves the
 project language in this order: the language detected from the project (`project.Language`), then `stack.language` in
 `.func/config.json`, then the stack's only supported language when the stack declares exactly one. A configured
 language that the stack doesn't support, or matches ambiguously, fails instead of falling back. If no language is
 resolved, it fails without selecting a template.
 
-The command surface is `func new [template]` with `--output`/`-o`, `--name`, `--force`, `--non-interactive`,
-`--allow-scripts`, `--list`, and `--format`; it has no `--template`/`-t`, `--path`, positional path, or public dry-run.
-`--output` is the same option `func init` uses; for `func new` it names the existing project directory and defaults to
-the current directory. The template is named only by the positional argument, which leaves `--template` and `-t` free
-for template-defined options. A token that starts with `-` is never read as the template. It
-validates `--format` before discovery or writes. Supported formats are `plain` and `json`; listing remains unavailable.
+`azfunc new <template>` and `azfunc new create <template>` share `--output`/`-o`, `--name`, `--language`/`-l`,
+`--non-interactive`, and `--allow-scripts`. For item creation, the language option must match the effective project
+language; `--stack` is only for project creation. Creation has no JSON format and rejects the hidden, reserved `--force`
+option. The template is named only by the positional argument, which leaves `--template` and `-t` available to templates.
+Subcommand names take precedence over template short names; `azfunc new create <template>` treats them literally.
+Option values such as `--name list` are not treated as subcommands. Use `azfunc new list` to browse templates.
+
+Item creation searches the requested output directory and its ancestors for the nearest `.func/config.json`.
+The discovered root supplies the project context and bounds planned writes; the requested output remains the
+engine's command directory and generation destination. Generation creates a missing output directory only after
+preflight passes, and planned writes outside the project root or into its `.func` directory are refused.
+
+Add `--help`, `-h`, or `-?` after a template name to show its description, examples, and visible options.
+Help uses the same template selection as creation without prompting, preflighting, or running post-actions.
 
 Creation proceeds as follows:
 
-1. Resolve the project and effective language. Call the stack's `ReadProjectAttributesAsync` once for the resolved
-   project directory, validate and snapshot its returned facts, then discover installed item templates using native
-   item-type and language filters. Facts come only from existing files, are never saved, and are read again next run.
+1. Look for an existing project to initialize the template engine with its stack, effective language, and attributes.
+   For a named template, the engine looks for exact identities, names, and short names across all types, narrowing
+   by the existing project language when available. Multiple matches prompt during interactive creation; otherwise
+   use a unique identity. Options such as `--stack` and `--language` are validated after selection, not used to break ties.
+   The selected type determines whether the command creates a new project or adds a function to an existing one.
+   Project attributes come only from existing files, are never saved, and are read again next run.
    Omitted facts stay unknown. `ProjectAttributeResolutionException` and attributes that break the shared rules use the
-   existing plain/JSON failure paths, as in `func init`. Because this read precedes selection, such a project stops
-   `func new` for every item template, including templates without constraints. Cancellation and unexpected failures
+   existing failure path, as in `azfunc new app`. Because this read precedes selection, such a project stops
+   `azfunc new` for every item template, including templates without constraints. Cancellation and unexpected failures
    propagate.
-2. Match the template reference against eligible identities before short names; otherwise prompt with stable, unique
-   display labels when interactive prompting is available. Without a template and without prompting (`--non-interactive`,
-   JSON output, or no terminal), fail and list the available templates with an example such as `func new httptrigger`.
-   Like `func templates list`, the picker and these lists omit templates whose `func.host.json` sets `isHidden`; an
-   explicit identity or short name still selects them, as in `dotnet new`.
-3. Evaluate the selected template through `Templater.EvaluateConstraintsAsync`, as in `func init`. Any result other
-   than `Allowed` exits 1 with the native reason and guidance before name prompting, preflight or writes. `--force`
-   does not bypass this check. Language-based listing and selection are unchanged; a listed template can be refused.
+2. Select the uniquely matched template, or prompt when multiple templates match and prompting is available.
+   An explicit identity or short name can select a template whose `func.host.json` sets `isHidden`.
+3. Evaluate the selected template through `Templater.EvaluateConstraintsAsync`, as in `azfunc new app`. Any result other
+   than `Allowed` exits 1 with the native reason and guidance before name prompting, preflight or writes.
+   A listed template can still be refused by its constraints.
 4. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens (an unrecognized option lists
    the selected template's options), and require a nonblank
    function name. Blank interactive input is prompted again. An explicitly empty choice value passes to the
    Template Engine unchanged, clearing the choice; when preflight rejects a choice value, the error lists the template's
    valid values.
 5. Run native template dry-run preflight before creation. Planned output outside the project folder or under `.func/`
-   exits 1 before any file is written, for any template and name and even with `--force`; `func init` shares this check.
-   Without `--force`, any existing item-template output blocks
-   creation. With `--force`, only files the item template changes may be overwritten; the project directory is never
-   cleared.
+   exits 1 before any file is written. Existing item-template output blocks creation; the directory is never cleared.
 6. Write the generated files using the selected template, dispatch post actions, and report generated files. A failed
-   or unsupported action leaves those files intact and returns exit code 1 in either output mode. As in `func init`, a
+   or unsupported action leaves those files intact and returns exit code 1. As in `azfunc new app`, a
    declined script alone does not fail the command, and unexpected exceptions and cancellation propagate; the created
    files stay in place.
 
 An exact-identity failure cannot fall back to a sibling. Malformed template host metadata is reported as a discovery
-failure. `func new` does not write `func init` configuration or acquire packages during discovery.
-
-<a id="func-new-json"></a>
-### `func new` JSON output
-
-`--format json` writes exactly one JSON document to stdout, using the snake_case keys and lowercase status values of
-`func setup` and `func start` JSON. After file creation it contains `success`, `exit_code`, `error` (failures only),
-`template` (identity), `name`, `language`, `output_path`, `files` (template-relative paths), and `post_action_status`.
-`post_action_status` is a single value: `success` when every action succeeds or there are none; `failure` when any
-action fails or is unsupported, even if others were declined; otherwise `cancelled`. `failure` produces
-`success: false`, exit code 1, `error`, and the created-file list. A declined script alone reports `cancelled` but
-succeeds with exit code 0, as in `func init`. If the command is cancelled after creation, the result still lists the
-created files, with `success: false`, exit code 130, and a cancellation message in `error`. A failure before creation,
-or an unexpected exception, instead returns only `success: false`, `exit_code`, and `error`. When a diagnostic is
-written to stderr, `error` contains its one-line message.
-
-In JSON mode, dispatcher progress, descriptions, manual instructions, and diagnostics go to stderr. Workload
-post-actions write through the CLI reporter, so their messages and any subprocess output they report also go to stderr.
+failure. Item creation does not write CLI project configuration or acquire packages during discovery. Creation is plain
+text; `azfunc new list`, `search`, and `details` retain their existing structured output options.
 
 ## Filesystem and failure behavior
 
 The following describes the proposed guarded-write flow, not guarantees of the current engine integration.
 
-The CLI owns destination safety. Before writing generated files, it validates relative paths, path aliases, ancestor links, and collisions. A replace or append operation must check that its original has not changed, even when force was requested for `func new`. Verify these write and overwrite checks on each supported operating system; an ordinary move operation is not automatically a safe guarded replacement.
+The CLI owns destination safety. Before writing generated files, it validates relative paths, path aliases, ancestor links, and collisions. A future replace or append operation must check that its original has not changed. Verify these write and overwrite checks on each supported operating system; an ordinary move operation is not automatically a safe guarded replacement.
 
 Parsing and validation do not create or modify the destination. Immediately before each filesystem effect, recheck the relevant permissions, protected ancestry and expected originals; changed originals fail even with force. Run required Stack follow-up only after its prerequisites succeed, and include follow-up failures in the command outcome and actual-effect report.
 
@@ -485,7 +478,7 @@ Do not report planned output as completed changes.
 
 ## Content and workload ownership
 
-Workloads are the delivery mechanism for templates. A workload declares an optional `templateRoot` in `workload.json`, a path relative to its package root. Installation persists it and extracts the package payload. The loader resolves the root for each active runtime workload, and the workload template package provider hands those roots to Microsoft.TemplateEngine on every command. Microsoft.TemplateEngine keeps mounting, scanning and caching; func adds no parallel implementation.
+Workloads are the delivery mechanism for templates. A workload declares an optional `templateRoot` in `workload.json`, a path relative to its package root. Installation persists it and extracts the package payload. The loader resolves the root for each active runtime workload, and the workload template package provider hands those roots to Microsoft.TemplateEngine on every command. Microsoft.TemplateEngine keeps mounting, scanning and caching; azfunc adds no parallel implementation.
 
 One declared root can contain multiple project and item templates. The engine discovers them recursively; the CLI does not prescribe per-template subdirectory names or register each definition separately. The .NET workload packages its project, HTTP, and Timer templates under `content/templates` and declares that path as `templateRoot`; installed-workload discovery resolves and supplies that root to the engine.
 
@@ -493,7 +486,7 @@ Workload templates require no CLI-hive installation or removal step. Install, up
 
 A package can have several owners. Removing or updating one owner must not delete the payload while another owner retains it; final-owner removal allows the physical package and its templates to be removed together. Retention and discovery are separate: only the highest RID-compatible runtime version of each package ID is selected for loading, and only successfully loaded workloads contribute roots. Older versions retained for rollback do not contribute templates while inactive.
 
-`func init` and `func new` create a `Templater` and use these roots without registering content themselves. Do not force a full cache rebuild on every command; keep that for repair or troubleshooting.
+`azfunc new app` and `azfunc new` create a `Templater` and use these roots without registering content themselves. Do not force a full cache rebuild on every command; keep that for repair or troubleshooting.
 
 `templateRoot` is optional, and workloads installed before it was persisted do not expose templates until they are reinstalled or updated. A declared root whose directory is missing is currently skipped silently. The planned integration should report that the templates are unavailable and explain how to repair the workload; it should not show an empty list as success. Discovery should not scan arbitrary folders or download content.
 
@@ -501,11 +494,11 @@ The existing .NET project-template workflow uses its own `dotnet new` hive, whic
 
 ### Standalone template packages
 
-[`func templates install/uninstall/update`](package-management.md) manages independently
+[`azfunc new install/uninstall/update`](package-management.md) manages independently
 packaged templates rather than using the historical `func new` package-management
-commands. `func templates list` shows discovered templates from those
+commands. `azfunc new list` shows discovered templates from those
 packages and active workloads, grouping table rows by explicit `groupIdentity`.
-`func templates search` reads package and template metadata from a configured
+`azfunc new search` reads package and template metadata from a configured
 remote JSON index.
 
 `TemplateCatalog.ResolvePackageAsync` validates the package ID and feed and
@@ -515,8 +508,7 @@ installed/already-installed result; `Templater.UninstallPackageAsync` removes an
 installed package by ID.
 `Templater.ListVisibleTemplatesAsync` uses the engine's discovery path, excludes
 hidden templates, and optionally filters template names and short names.
-`func templates list` renders separate tables by template type by default,
-with command hints for project and item templates, or a flat `--format json`
+`azfunc new list` renders one table with a Type column by default, or a flat `--format json`
 array. The engine can scan installed content to refresh its
 cache, but listing does not contact template package feeds. The normal CLI
 version advisory is separate: it may contact GitHub for default output when its
@@ -553,7 +545,7 @@ can leave the old package removed. There is no
 backup/restore, forced reinstall workaround, or isolated validation engine.
 Do not run concurrent template mutations against the same CLI home.
 
-Standalone packages use the func template hive and discovery path. Focused
+Standalone packages use the CLI template hive and discovery path. Focused
 integration tests qualify cache refresh during install, replacement, and
 uninstall without a separate forced rebuild.
 
@@ -561,7 +553,7 @@ For a known NuGet package ID, the CLI command delegates acquisition and lifecycl
 
 Managed-provider changes raise `TemplatePackagesChanged`; the engine refreshes its source list and checks/rebuilds the cache on subsequent discovery. A package can contain multiple templates; one package per authoring repository is the default publishing model, not an engine restriction.
 
-Remote template search reads a JSON manifest built by scanning NuGet template packages and indexing individual templates. A required name matches template names or short names, ignoring case, and each result identifies its owning package ID; additional filters are deferred. The CLI does not query NuGet SearchQueryService. The search index cache is separate from the local template engine cache, and installation by known package ID does not depend on the search index. Until the Functions index is published to the CDN, `func templates search` defaults to the temporary index checked into this repository (`eng/templates/search-index.json`); `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` overrides it. The package-management documentation describes the current package/template fields, Functions package-type validation, allowed install feeds, source/version UX, and failure handling implemented by the catalog, lifecycle, and command layers.
+Remote template search reads a JSON manifest built by scanning NuGet template packages and indexing individual templates. A required name matches template names or short names, ignoring case, and each result identifies its owning package ID; additional filters are deferred. The CLI does not query NuGet SearchQueryService. The search index cache is separate from the local template engine cache, and installation by known package ID does not depend on the search index. Until the Functions index is published to the CDN, `azfunc new search` defaults to the temporary index checked into this repository (`eng/templates/search-index.json`); `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` overrides it. The package-management documentation describes the current package/template fields, Functions package-type validation, allowed install feeds, source/version UX, and failure handling implemented by the catalog, lifecycle, and command layers.
 <a id="normative-authority"></a>
 
 ## Scope and compatibility
@@ -570,11 +562,11 @@ This document defines the proposed initial contract. Archived task lists are not
 
 | Historical area | Proposed disposition |
 | --- | --- |
-| `func new` | Retain item-only scope, candidate-specific validation and noninteractive failure; the template is selected only positionally, `--template`/`-t` are removed so templates can define them, and `--output`/`-o` selects the project directory as in `func init`. `--path`, upward project search and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
-| `func init` | Explicit short-name or stack-owned exact identity selection; template-only generation; optional additive adoption templates; CLI-owned configuration. New noninteractive/dry-run options and a general action framework remain deferred. |
+| `azfunc new` | Named project and item templates route by destination; the template is selected positionally. Item creation searches upward from `--output` for the project root. `--path` and bundle-gated listing are superseded. Template lifecycle and listing use subcommands; public dry-run and fallback parameter aliases are deferred. |
+| `azfunc new app` | Stack-owned default selection only; optional additive adoption templates and CLI-owned configuration. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
-| Constraints | Native `func-stack` evaluation and shape validation protect `func init` and the selected `func new` item; constraint-based item listing is separate. |
-| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall/list/update` commands are shipped. `func templates search` defaults to a temporary repository-hosted index and can be configured separately from the install feed. |
+| Constraints | Native `func-stack` evaluation and shape validation protect `azfunc new app` and the selected `azfunc new` item; constraint-based item listing is separate. |
+| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `azfunc new install/uninstall/list/update` commands are shipped. `azfunc new search` defaults to a temporary repository-hosted index and can be configured separately from the install feed. |
 | Quickstarts | The `func quickstart` command has been removed. Template-first, multi-project, topology/action and browse proposals are deferred. |
 | Umbrella and producer pipeline | Preserve program and producer history, not a requirement to complete all historical changes before the first engine proof. Producer automation remains deferred. |
 

@@ -1,23 +1,23 @@
 ---
 name: build-workloads
-description: 'Use when a user wants to build every workload in this repo and publish the resulting .nupkgs to a local NuGet feed for end-to-end testing of `func workload install` against a real v3 feed.'
+description: 'Use when a user wants to build every workload in this repo and publish the resulting .nupkgs to a local NuGet feed for end-to-end testing of `azfunc workload install` against a real v3 feed.'
 ---
 
 # Build Workloads to a Local NuGet Feed
 
 End-to-end loop: pack every `PackageType=FuncCliWorkload` project, stand up a
 local NuGet v3 feed ([BaGet](https://github.com/loic-sharma/BaGet) in Docker),
-push the `.nupkg`s to it, and print the `func workload install` invocation that
+push the `.nupkg`s to it, and print the `azfunc workload install` invocation that
 targets the feed.
 
 Use this skill when the user says things like:
 
 - "build all the workloads to a local feed"
 - "push the workloads to a local NuGet feed"
-- "set up a local feed for `func workload install` testing"
+- "set up a local feed for `azfunc workload install` testing"
 
 Do **not** use it for shipping packages, for the `infra` feed, or to test the
-file-based `func workload install <path-to-nupkg>` flow. That works without a
+file-based `azfunc workload install <path-to-nupkg>` flow. That works without a
 feed.
 
 ## What the skill does
@@ -35,7 +35,7 @@ feed.
    without bumping `VersionPrefix` is idempotent.
 4. Echoes the install command the user runs from another shell:
    ```
-   func workload install <name> --source http://localhost:5555/v3/index.json
+   azfunc workload install <name> --source http://localhost:5555/v3/index.json
    ```
 
 ## Running it

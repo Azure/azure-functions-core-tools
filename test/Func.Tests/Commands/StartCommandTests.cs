@@ -471,8 +471,8 @@ public class StartCommandTests : IDisposable
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(line =>
             line.Contains("Managed Azurite returned a 500", StringComparison.Ordinal)
-            && line.Contains("run 'func run' again", StringComparison.Ordinal));
-        _interaction.Lines.Should().NotContain(line => line.Contains("func start", StringComparison.Ordinal));
+            && line.Contains("run 'azfunc run' again", StringComparison.Ordinal));
+        _interaction.Lines.Should().NotContain(line => line.Contains("azfunc start", StringComparison.Ordinal));
     }
 
     [Fact]

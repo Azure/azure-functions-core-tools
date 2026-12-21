@@ -37,7 +37,7 @@ internal class CommandRunner(TimeSpan timeout)
                 throw;
             }
 
-            throw new TimeoutException($"func {command.Name} exceeded {timeout.TotalSeconds} seconds.");
+            throw new TimeoutException($"{command.DisplayCommand} exceeded {timeout.TotalSeconds} seconds.");
         }
 
         command.Validate(process.ExitCode, await output, await error);

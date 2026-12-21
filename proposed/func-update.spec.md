@@ -1,19 +1,19 @@
-# Spec: `func update` (in-place CLI update)
+# Spec: `azfunc update` (in-place CLI update)
 
 ## Goal
 
-Add a `func update` command that updates the installed `func` CLI in place,
+Add an `azfunc update` command that updates the installed CLI in place,
 mirroring the relevant parts of `aspire update --self`. No `--self` flag, since
-the func CLI has no separate project-pinning concern: `func update` always means
+the Azure Functions CLI has no separate project-pinning concern: `azfunc update` always means
 "update the CLI itself".
 
 ## User experience
 
 ```text
-func update                       # update to latest stable release
-func update --prerelease          # update to latest release including prereleases
-func update --version 5.1.0       # pin to a specific version
-func update -y / --yes            # skip confirmation prompts (required when non-interactive)
+azfunc update                       # update to latest stable release
+azfunc update --prerelease          # update to latest release including prereleases
+azfunc update --version 5.1.0       # pin to a specific version
+azfunc update -y / --yes            # skip confirmation prompts (required when non-interactive)
 ```
 
 Output is concise, themed via `IInteractionService` / `ITheme`:
@@ -21,7 +21,7 @@ Output is concise, themed via `IInteractionService` / `ITheme`:
 1. Determine release quality (stable only, or include prereleases).
 2. Show "Checking for updates…" spinner; print current + latest version.
 3. If up to date, exit 0 with a one-liner.
-4. If newer, prompt `Update func from X to Y? (Y/n)` (suppressed by `-y` / `--yes`).
+4. If newer, prompt `Update azfunc from X to Y? (Y/n)` (suppressed by `-y` / `--yes`).
 5. Spinner: download archive (with progress if practical), extract, swap, verify.
 6. Print new version on success, restore backup on any failure.
 
@@ -32,7 +32,7 @@ Exit codes: `0` success / already current, non-zero on failure
 
 Version discovery uses a **version manifest** hosted on the Azure Functions CDN,
 replacing the previous GitHub Releases API approach. This avoids GitHub API rate
-limits and authentication requirements, making `func update` reliable in CI
+limits and authentication requirements, making `azfunc update` reliable in CI
 environments and for unauthenticated users.
 
 ### Manifest URL
@@ -133,16 +133,16 @@ implements SemVer 2.0 cleanly.
 
 The `--prerelease` flag controls which **release quality** is eligible (stable
 only, or include prereleases). It is intentionally distinct from the
-**deployment method** — i.e. how the user originally installed `func` (install
+**deployment method** — i.e. how the user originally installed `azfunc` (install
 script, npm, Homebrew, Chocolatey, winget, MSI).
 
-When we later support installing via npm / Homebrew / etc., `func update` MUST
+When we later support installing via npm / Homebrew / etc., `azfunc update` MUST
 keep the user on their original deployment method:
 
 - A user who installed via `npm i -g` should be told to run `npm i -g …` and
   never have their npm-owned files overwritten by an in-process binary swap.
 - A Homebrew user should be told to run `brew upgrade`, and so on.
-- Only the install-script deployment method (`~/.azure-functions/func`) ever
+- Only the install-script deployment method (`~/.azure-functions/azfunc`) ever
   performs an in-process update.
 
 The install-method detector (see below) is the mechanism that enforces this.
@@ -162,7 +162,7 @@ GET https://cdn.functions.azure.com/public/cli/v5/version.json
 
 ## Install-method detection (must do, copy from Aspire)
 
-`func update` MUST detect package-manager installs and **defer** to them instead
+`azfunc update` MUST detect package-manager installs and **defer** to them instead
 of overwriting their files.
 
 Installation source is baked into the global state directory at
@@ -175,7 +175,7 @@ are out of scope for v1.
 | Homebrew (`brew list azure-functions-core-tools`) | Print `brew upgrade azure-functions-core-tools` and exit 0 |
 | Chocolatey (`choco`) | Print `choco upgrade azure-functions-core-tools` and exit 0 |
 | MSI / winget | Print `winget upgrade …` and exit 0 |
-| Install script (`~/.azure-functions/func`) | Perform in-place update (this spec) |
+| Install script (`~/.azure-functions/azfunc`) | Perform in-place update (this spec) |
 
 Detection signals:
 
@@ -195,23 +195,23 @@ fail with a `GracefulException` pointing the user to re-run the install script.
 3. Build download URL: `https://cdn.functions.azure.com/public/cli/v5/{version}/Azure.Functions.Cli.{rid}.{version}.zip`
 4. Download the archive to a temp dir.
 5. Extract to a temp dir.
-6. Locate the new `func` / `func.exe` in the extracted payload.
-7. Rename current binary to `func.old.<unixTimestamp>` (backup).
+6. Locate the new `azfunc` / `azfunc.exe` in the extracted payload.
+7. Rename current binary to `azfunc.old.<unixTimestamp>` (backup).
 8. Copy new binary into `installDir`; on Unix set executable bit.
-9. Probe `func --version` on the new binary; if it fails or returns garbage, roll back from backup.
+9. Probe `azfunc --version` on the new binary; if it fails or returns garbage, roll back from backup.
 10. On success, sweep old `.old.*` siblings (Aspire's `FileDeleteHelper.TryCleanupOldItems`).
 11. If `installDir` is not on `PATH`, print the same "add to PATH" hint the install script prints.
 
 Important deltas from Aspire:
 
-- None substantive. `func` ships as a single self-contained binary
-  (`func` / `func.exe`), so the swap is the same single-file rename Aspire
+- None substantive. `azfunc` ships as a single self-contained binary
+  (`azfunc` / `azfunc.exe`), so the swap is the same single-file rename Aspire
   performs: extract → backup current as `.old.<timestamp>` → copy new in place
-  → `chmod +x` on Unix → verify `func --version` → sweep old backups
+  → `chmod +x` on Unix → verify `azfunc --version` → sweep old backups
   (rollback on failure).
 - Sibling state (e.g. `~/.azure-functions/workloads`) MUST NOT be touched;
-  workloads are managed by `func workload install/update` and survive a CLI
-  update. The swap only ever writes the `func` binary itself.
+  workloads are managed by `azfunc workload install/update` and survive a CLI
+  update. The swap only ever writes the `azfunc` binary itself.
 
 ## Pipeline requirements (CDN publishing)
 
@@ -329,8 +329,8 @@ New work items (proposed):
 - `Release pipeline: implement CDN cache invalidation for non-versioned files`
 - `Release pipeline: sign and upload v5 install scripts to CDN`
 
-### Future (not blocking v1 of `func update`)
+### Future (not blocking v1 of `azfunc update`)
 
-- `func update: background update notifier on CLI startup`
-- `func update: deployment-method-aware upgrade hints for npm/brew/choco/winget`
-- `func update: SHA-256 verification of downloaded artifacts`
+- `azfunc update: background update notifier on CLI startup`
+- `azfunc update: deployment-method-aware upgrade hints for npm/brew/choco/winget`
+- `azfunc update: SHA-256 verification of downloaded artifacts`

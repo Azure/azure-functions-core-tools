@@ -14,7 +14,7 @@ namespace Azure.Functions.Cli.Console;
 /// Literal text is escaped automatically — callers never write Spectre markup.
 /// </summary>
 /// <remarks>
-/// Typical use via <c>IInteractionService.WriteLine(l =&gt; l.Muted("Run ").Command("func new"))</c>.
+/// Typical use via <c>IInteractionService.WriteLine(l =&gt; l.Muted("Run ").Command($"{Constants.CliName} new app"))</c>.
 /// The builder itself is just a segment accumulator; rendering is performed by the interaction service.
 /// </remarks>
 internal sealed class InlineLine
@@ -82,6 +82,11 @@ internal sealed class InlineLine
     /// <summary>Returns the concatenated unstyled text (for testing and logging).</summary>
     public string ToPlainString()
         => string.Concat(_segments.Select(s => s.Text));
+
+    internal string ToMarkupString()
+        => string.Concat(_segments.Select(segment => segment.Style is null
+            ? Markup.Escape(segment.Text)
+            : $"[{segment.Style.ToMarkup()}]{Markup.Escape(segment.Text)}[/]"));
 
     private InlineLine Add(string text, Style? style)
     {

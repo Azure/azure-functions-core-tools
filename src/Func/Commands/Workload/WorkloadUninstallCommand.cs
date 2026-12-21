@@ -10,7 +10,7 @@ using Azure.Functions.Cli.Workloads.Storage;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload uninstall &lt;packageId&gt; [--version &lt;v&gt;] [--all-versions] [--exact]</c>.
+/// <c>azfunc workload uninstall &lt;packageId&gt; [--version &lt;v&gt;] [--all-versions] [--exact]</c>.
 /// Removes one or all installed versions of a workload.
 /// </summary>
 internal sealed class WorkloadUninstallCommand : FuncCliCommand
@@ -101,16 +101,25 @@ internal sealed class WorkloadUninstallCommand : FuncCliCommand
 
         foreach (UninstallCandidate candidate in toRemove)
         {
-            bool removed = candidate.Ownership == WorkloadOwnershipKind.Logical
-                ? await _installer.UninstallAsync(
-                    candidate.OwnerPackageId,
-                    candidate.OwnerPackageVersion,
-                    WorkloadOwnershipKind.Logical,
-                    cancellationToken: cancellationToken)
-                : await _installer.UninstallAsync(
-                    candidate.OwnerPackageId,
-                    candidate.OwnerPackageVersion,
-                    cancellationToken: cancellationToken);
+            bool removed;
+            try
+            {
+                removed = candidate.Ownership == WorkloadOwnershipKind.Logical
+                    ? await _installer.UninstallAsync(
+                        candidate.OwnerPackageId,
+                        candidate.OwnerPackageVersion,
+                        WorkloadOwnershipKind.Logical,
+                        cancellationToken: cancellationToken)
+                    : await _installer.UninstallAsync(
+                        candidate.OwnerPackageId,
+                        candidate.OwnerPackageVersion,
+                        cancellationToken: cancellationToken);
+            }
+            catch (WorkloadBusyException ex)
+            {
+                throw new GracefulException(ex.Message, ex, isUserError: true);
+            }
+
             if (removed)
             {
                 _interaction.WriteSuccess(

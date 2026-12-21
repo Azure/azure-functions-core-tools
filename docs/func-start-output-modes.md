@@ -1,6 +1,6 @@
-# `func run` output modes
+# `azfunc run` output modes
 
-`func run` (also available as `func start`) renders the same host event stream
+`azfunc run` (also available as `azfunc start`) renders the same host event stream
 as `compact`, `plain`, or `json`.
 
 ## Storage guidance
@@ -21,9 +21,9 @@ storage for triggers.
 ## Choosing a mode
 
 ```powershell
-func run --format=compact
-func run --format=plain
-func run --format=json
+azfunc run --format=compact
+azfunc run --format=plain
+azfunc run --format=json
 ```
 
 `--no-tui` selects plain output when no explicit `--format` is supplied.

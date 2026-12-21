@@ -800,7 +800,7 @@ public sealed class SetupRunnerTests : IDisposable
             Arg.Any<bool>(),
             Arg.Any<IProgress<WorkloadInstallProgress>?>(),
             cancellationToken: Arg.Any<CancellationToken>());
-        _interaction.Lines.Should().Contain(line => line.Contains("func workload search bundles --prerelease", StringComparison.Ordinal));
+        _interaction.Lines.Should().Contain(line => line.Contains("azfunc workload search bundles --prerelease", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -847,7 +847,7 @@ public sealed class SetupRunnerTests : IDisposable
         result.ExitCode.Should().Be(0);
         _interaction.Lines.Should().NotContain(line => line.Contains("extension bundle", StringComparison.Ordinal)
             && line.Contains("not installed", StringComparison.Ordinal));
-        _interaction.Lines.Should().Contain(line => line.Contains("func workload search bundles --prerelease", StringComparison.Ordinal));
+        _interaction.Lines.Should().Contain(line => line.Contains("azfunc workload search bundles --prerelease", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -1009,7 +1009,7 @@ public sealed class SetupRunnerTests : IDisposable
         SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["host", "CoMeT"]), TestContext.Current.CancellationToken);
 
         result.ExitCode.Should().Be(1);
-        _interaction.AllOutput.Should().Contain("No full setup recipe").And.Contain("func workload install Contoso.DevKit --exact");
+        _interaction.AllOutput.Should().Contain("No full setup recipe").And.Contain("azfunc workload install Contoso.DevKit --exact");
         _installer.ReceivedCalls().Should().BeEmpty();
         if (installed)
         {
@@ -1388,7 +1388,7 @@ public sealed class SetupRunnerTests : IDisposable
         // prompt with the uninstall hint, and are kept out of the multi-select
         // entirely so the user can't toggle them.
         interactive.Lines.Should().Contain(line => line.Contains("Already installed", StringComparison.Ordinal)
-            && line.Contains("func workload uninstall", StringComparison.Ordinal));
+            && line.Contains("azfunc workload uninstall", StringComparison.Ordinal));
         interactive.Lines.Should().Contain(line => line.Contains("[✓] node (Node.js)", StringComparison.Ordinal));
         interactive.Lines.Should().NotContain(line => line.StartsWith("MULTISELECT:", StringComparison.Ordinal) && line.Contains("Node.js", StringComparison.Ordinal));
         interactive.MultiSelectionChoices.SelectMany(g => g).Should().NotContain(c => c.Value == "node");

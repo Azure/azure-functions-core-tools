@@ -61,7 +61,7 @@ internal interface IInteractionService
 
     /// <summary>
     /// Writes a styled line built via a fluent <see cref="InlineLine"/>. Example:
-    /// <code>WriteLine(l =&gt; l.Muted("Run ").Command("func new").Muted(" to begin."));</code>
+    /// <code>WriteLine(l =&gt; l.Muted("Run ").Command($"{Constants.CliName} new app").Muted(" to begin."));</code>
     /// </summary>
     public void WriteLine(Action<InlineLine> build);
 
@@ -163,6 +163,16 @@ internal interface IInteractionService
     /// Selects one of the supplied values without using its presentation label as its identity.
     /// </summary>
     public Task<T> PromptForSelectionAsync<T>(string title, IEnumerable<T> choices, Func<T, string> display, CancellationToken cancellationToken = default) where T : notnull;
+
+    /// <summary>
+    /// Selects one of the supplied values using a theme-aware, styled presentation label.
+    /// </summary>
+    public Task<T> PromptForSelectionWithStyleAsync<T>(
+        string title, IEnumerable<T> choices, Func<T, InlineLine> display, CancellationToken cancellationToken = default) where T : notnull
+    {
+        ArgumentNullException.ThrowIfNull(display);
+        return PromptForSelectionAsync(title, choices, value => display(value).ToPlainString(), cancellationToken);
+    }
 
     /// <summary>
     /// Prompts on stderr to select one or more values, using SPACE to toggle and ENTER

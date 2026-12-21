@@ -36,6 +36,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddSingleton<IWorkloadTemplateSource>(new FixedTemplateSource(root))
             .AddSingleton<InstalledProjectStackCatalog>(_ => new(_installedStacks))
+            .AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>()
             .AddTemplating()
             .BuildServiceProvider();
     }
@@ -72,7 +73,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         result.EvaluationStatus.Should().Be(expected);
         if (stack is null)
         {
-            result.CallToAction.Should().Be("Run 'func init' first.");
+            result.CallToAction.Should().Be("Run 'azfunc new app' first.");
         }
         else if (key is null)
         {

@@ -146,7 +146,8 @@ internal sealed class CliProcessTestRunner(ITestOutputHelper output)
             }
         }
 
-        _output.WriteLine("Command: func {0}; host: {1}; working directory: {2}", string.Join(" ", args), startInfo.FileName, project);
+        string commandName = executablePath is null ? Constants.CliName : Path.GetFileNameWithoutExtension(executablePath);
+        _output.WriteLine("Command: {0} {1}; host: {2}; working directory: {3}", commandName, string.Join(" ", args), startInfo.FileName, project);
         _output.WriteLine("Isolated root: {0}; CLI home: {1}; workload home: {2}", directory, home, workloadsHome);
 
         var duration = Stopwatch.StartNew();
@@ -233,7 +234,7 @@ internal sealed class CliProcessTestRunner(ITestOutputHelper output)
 
         string artifactDirectory = Path.GetDirectoryName(executablePath)
             ?? throw new InvalidOperationException("The explicit CLI executable has no containing directory.");
-        string managedPayload = Path.Combine(artifactDirectory, "func.dll");
+        string managedPayload = Path.ChangeExtension(executablePath, ".dll");
         if (File.Exists(managedPayload))
         {
             _output.WriteLine("CLI managed payload: {0}; product version (file metadata): {1}",
