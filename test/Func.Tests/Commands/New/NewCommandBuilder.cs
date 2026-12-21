@@ -28,11 +28,13 @@ internal static class NewCommandBuilder
         IFileSystem? fileSystem = null)
     {
         TemplateCatalog catalog = new(Options.Create(new TemplateCatalogOptions()), _ => throw new InvalidOperationException());
+        InstalledProjectStackCatalog stackCatalog = new(stacks ?? []);
         return new(
             interaction,
+            new NewOverview(interaction, templaterFactory, stackCatalog),
             new NewAppCommand(appTemplateHandler, stacks ?? []),
             new NewCreateCommand(interaction, projectResolver, templaterFactory, configuration, appTemplateHandler,
-                new InstalledProjectStackCatalog(stacks ?? []), fileSystem ?? new SystemFileSystem()),
+                stackCatalog, fileSystem ?? new SystemFileSystem()),
             new NewListCommand(templaterFactory, interaction),
             new NewSearchCommand(new TemplateSearch(Substitute.For<ITemplateSearchCatalog>()), interaction),
             new NewDetailsCommand(templaterFactory, interaction),

@@ -5,7 +5,9 @@ CLI v5 Templates Architecture describes the Template Engine for creating Functio
 Use `azfunc new app --language <language> --output my-app` for a default project template, adoption, or missing-language repair. `app` takes no template name. To choose a named project template, use `azfunc new <template> --output my-app`. In an initialized project, `azfunc new <template>` creates an item instead; it does not initialize a project for an item request. Use `azfunc new create <template>` when the template name collides with a subcommand. Dry runs validate parameters and conflicts before writes.
 
 Template-driven project initialization and function generation are implemented but not release-qualified.
-Use `azfunc new list` to browse templates. For a named project template, look for rows with Type `project` and pass a value
+Run `azfunc new` (with or without `--output <dir>`) for an overview and examples from installed templates, without creating any files. Bare `azfunc new create` shows its command help.
+The named-project example shows how to select a language and direct output to a new or empty directory outside an existing Functions project. Run function-template examples from an initialized project that uses the indicated language.
+Use `azfunc new list` to browse all visible installed templates. For a named project template, look for rows with Type `project` and pass a value
 from the **Short names** column to `azfunc new`. Creation reserves `--force` and does not offer a JSON format.
 
 Use `--allow-scripts yes|no|prompt` to control template script post-actions. `yes` runs them without confirmation, `no` skips them and shows manual instructions, and `prompt` asks before each script. When omitted, the CLI prompts on interactive consoles and skips otherwise. `--non-interactive` prevents prompting. Allowed scripts run with your full permissions; this is consent, not a sandbox. Skipping a script does not fail creation or delete generated files.

@@ -19,7 +19,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
     [Theory]
     [Trait("Category", "Integration")]
     [InlineData("has moved", "init")]
-    [InlineData("Specify a template name after 'azfunc new'.", "new")]
+    [InlineData("Specify a template name after 'azfunc new'.", "new", "--name", "example")]
+    [InlineData("Unrecognized option '--auth-level'.", "new", "--auth-level", "anonymous")]
     [InlineData("Specify a template name after 'azfunc new create'.", "new", "create")]
     [InlineData("does not take a template name", "new", "app", "example")]
     [InlineData("The subcommand or template name must immediately follow", "new", "--name", "example", "app")]
@@ -50,6 +51,54 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             result.StandardError.Should().Contain(diagnostic);
             Directory.Exists(project).Should().BeFalse();
             File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(directory)).Should().BeFalse();
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
+    [InlineData("new")]
+    [InlineData("new", "-o", "project")]
+    [InlineData("new", "create")]
+    public async Task Program_NewWithoutTemplate_ShowsGuidanceWithoutWriting(params string[] args)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("func-new-overview-");
+        CliConfigurationPathsOptions paths = new(Path.Combine(directory.FullName, "home"));
+        WorkloadPathsOptions workloads = new(Path.Combine(directory.FullName, "workloads"));
+        CancellationToken token = TestContext.Current.CancellationToken;
+        try
+        {
+            Directory.CreateDirectory(paths.Home);
+            await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
+            CliProcessTestRunner runner = new(output);
+            CliProcessTestRunner.CliResult help = await runner.RunAsync(
+                directory.FullName, paths.Home, workloads.Home, directory.FullName, ["new", "--help"], token);
+            help.ExitCode.Should().Be(0);
+
+            CliProcessTestRunner.CliResult result = await runner.RunAsync(
+                directory.FullName, paths.Home, workloads.Home, directory.FullName, args, token);
+
+            result.ExitCode.Should().Be(0, "stdout: {0}; stderr: {1}", result.StandardOutput, result.StandardError);
+            if (args.Contains("create"))
+            {
+                result.StandardOutput.Should().Contain("Usage").And.Contain("azfunc new create");
+                result.StandardOutput.Should().NotContain("Installed template examples");
+            }
+            else
+            {
+                result.StandardOutput.Should().Contain("Installed template examples").And.Contain("azfunc new search <term>");
+                string helpOutput = help.StandardOutput.Split(
+                    $"{Environment.NewLine}A newer version of Azure Functions CLI is available",
+                    StringSplitOptions.None)[0].TrimEnd();
+                result.StandardOutput.Should().StartWith(helpOutput);
+            }
+
+            Directory.Exists(Path.Combine(directory.FullName, "project")).Should().BeFalse();
+            File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(directory)).Should().BeFalse();
+            Directory.Exists(Path.Combine(paths.Home, "templates")).Should().BeFalse();
         }
         finally
         {

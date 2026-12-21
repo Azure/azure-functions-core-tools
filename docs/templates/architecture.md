@@ -400,7 +400,8 @@ Invalid CLI configuration is reported without replacing it.
 
 ## `azfunc new`
 
-`azfunc new` and `azfunc new create` skip first-run setup and require a template name.
+`azfunc new` and `azfunc new create` skip first-run setup. Without a template or creation options, `azfunc new` shows an
+overview (`--output` is allowed), and bare `azfunc new create` shows command help. Creation still requires a template name.
 Outside an initialized project, an exact reference to an installed project template can enter project creation, and the destination must be
 new or empty. Asking for an installed item outside a project reports `azfunc new app` guidance without
 initializing anything.

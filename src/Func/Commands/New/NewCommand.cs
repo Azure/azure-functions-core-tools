@@ -17,12 +17,16 @@ namespace Azure.Functions.Cli.Commands.New;
 /// </remarks>
 internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 {
+    private const string CommandDescription = "Create projects and functions or manage templates.";
+
     private readonly TemplateCreationOptions _options = new("Name of the template to run.");
     private readonly IInteractionService _interaction;
     private readonly NewCreateCommand _createCommand;
+    private readonly NewOverview _overview;
 
     public NewCommand(
         IInteractionService interaction,
+        NewOverview overview,
         NewAppCommand appCommand,
         NewCreateCommand createCommand,
         NewListCommand listCommand,
@@ -31,7 +35,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         NewInstallCommand installCommand,
         NewUninstallCommand uninstallCommand,
         NewUpdateCommand updateCommand)
-        : base("new", "Create projects and functions or manage templates.", addTemplateNameArgument: false)
+        : base("new", CommandDescription, addTemplateNameArgument: false)
     {
         ArgumentNullException.ThrowIfNull(appCommand);
         ArgumentNullException.ThrowIfNull(listCommand);
@@ -42,6 +46,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         ArgumentNullException.ThrowIfNull(updateCommand);
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _createCommand = createCommand ?? throw new ArgumentNullException(nameof(createCommand));
+        _overview = overview ?? throw new ArgumentNullException(nameof(overview));
 
         _options.AddTo(this);
 
@@ -110,7 +115,16 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return 1;
         }
 
-        return await _createCommand.CreateAsync(Bind(parseResult), cancellationToken);
+        TemplateCreationRequest request = Bind(parseResult);
+        if (IsBareInvocation(parseResult, request, allowedOption: OutputOption))
+        {
+            await base.ExecuteAsync(parseResult, cancellationToken);
+            await _overview.RenderAdditionalFeaturesAsync([.. Subcommands.SelectMany(command => command.Aliases.Prepend(command.Name))],
+                cancellationToken);
+            return 0;
+        }
+
+        return await _createCommand.CreateAsync(request, cancellationToken);
     }
 
     private TemplateCreationRequest Bind(ParseResult parseResult)
