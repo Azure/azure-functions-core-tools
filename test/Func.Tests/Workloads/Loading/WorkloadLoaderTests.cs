@@ -321,10 +321,10 @@ public class WorkloadLoaderTests
     }
 
     [Fact]
-    public void Load_IncompatibleAbstractionsReference_ThrowsBeforeCreatingLoadContext()
+    public void Load_IncompatibleAbstractionsReference_ThrowsAndUnloadsLoadContext()
     {
         Version hostVersion = typeof(Workload).Assembly.GetName().Version!;
-        var checker = new WorkloadAssemblyCompatibilityChecker(new Cli.IO.SystemFileSystem(), new Version(hostVersion.Major - 1, 0));
+        var checker = new WorkloadAssemblyCompatibilityChecker(new Version(hostVersion.Major - 1, 0));
         var loader = new WorkloadLoader(new WorkloadRuntimeIdentifierProvider(), checker);
         string packageId = $"incompatible-{Guid.NewGuid():N}";
 
@@ -333,6 +333,10 @@ public class WorkloadLoaderTests
 
         ex.Message.Should().StartWith($"[{packageId}]");
         ex.Message.Should().Contain("Azure.Functions.Cli.Abstractions");
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
         AssemblyLoadContext.All.Should().NotContain(c => c.Name == packageId);
     }
 

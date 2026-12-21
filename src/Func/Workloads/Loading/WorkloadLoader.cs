@@ -29,7 +29,7 @@ internal sealed class WorkloadLoader(
     }
 
     public WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider)
-        : this(runtimeIdentifierProvider, new WorkloadAssemblyCompatibilityChecker(new IO.SystemFileSystem()))
+        : this(runtimeIdentifierProvider, new WorkloadAssemblyCompatibilityChecker())
     {
     }
 
@@ -97,10 +97,17 @@ internal sealed class WorkloadLoader(
                 $"[{entry.PackageId}] Could not load workload: assembly '{entryPoint.AssemblyPath}' was not found at '{installPath}'.");
         }
 
-        _compatibilityChecker.Validate(entry.PackageId, assemblyPath);
-
         WorkloadLoadContext loadContext = new(entry.PackageId, assemblyPath);
         Assembly assembly = loadContext.LoadFromAssemblyPath(assemblyPath);
+        try
+        {
+            _compatibilityChecker.Validate(entry.PackageId, assembly.GetReferencedAssemblies());
+        }
+        catch (InvalidWorkloadException)
+        {
+            loadContext.Unload();
+            throw;
+        }
 
         Type? type = assembly.GetType(entryPoint.Type, throwOnError: false) ?? throw new InvalidWorkloadException(
                 $"[{entry.PackageId}] Could not load workload: type '{entryPoint.Type}' was not found in '{entryPoint.AssemblyPath}' (install path: '{installPath}').");

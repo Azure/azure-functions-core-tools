@@ -1,24 +1,17 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Text;
-using Azure.Functions.Cli.IO;
+using System.Reflection;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Loading;
-using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Workloads.Loading;
 
 public class WorkloadAssemblyCompatibilityCheckerTests
 {
     private const string PackageId = "Fixture.Package";
-    private const string AssemblyPath = "fixture.dll";
 
-    private static readonly string _fixturePath = Path.Combine(
-        AppContext.BaseDirectory, "tools", "any", "Azure.Functions.Cli.Workloads.Tests.Fixtures.Default.dll");
-
-    // The fixture is built against the same Abstractions project as the test host.
     private static readonly Version _referencedVersion = typeof(Workload).Assembly.GetName().Version!;
 
     [Theory]
@@ -38,17 +31,20 @@ public class WorkloadAssemblyCompatibilityCheckerTests
     [Fact]
     public void Validate_ReferencedVersionIsSatisfied_Succeeds()
     {
-        var checker = new WorkloadAssemblyCompatibilityChecker(new SystemFileSystem(), new Version(_referencedVersion.Major, _referencedVersion.Minor));
+        var checker = new WorkloadAssemblyCompatibilityChecker(new Version(_referencedVersion.Major, _referencedVersion.Minor));
 
-        FluentActions.Invoking(() => checker.Validate(PackageId, _fixturePath)).Should().NotThrow();
+        FluentActions.Invoking(() => checker.Validate(PackageId, [CreateReference("Azure.Functions.Cli.Abstractions", _referencedVersion)]))
+            .Should().NotThrow();
     }
 
     [Fact]
     public void Validate_ReferencedVersionIsNewer_Throws()
     {
-        var checker = new WorkloadAssemblyCompatibilityChecker(new SystemFileSystem(), new Version(_referencedVersion.Major - 1, 99));
+        var checker = new WorkloadAssemblyCompatibilityChecker(new Version(_referencedVersion.Major - 1, 99));
 
-        InvalidWorkloadException ex = FluentActions.Invoking(() => checker.Validate(PackageId, _fixturePath))
+        InvalidWorkloadException ex = FluentActions.Invoking(() => checker.Validate(
+                PackageId,
+                [CreateReference("Azure.Functions.Cli.Abstractions", _referencedVersion)]))
             .Should().ThrowExactly<InvalidWorkloadException>().Which;
 
         ex.Message.Should().StartWith($"[{PackageId}]");
@@ -59,67 +55,46 @@ public class WorkloadAssemblyCompatibilityCheckerTests
     [Fact]
     public void Validate_MixedCaseAbstractionsReferenceIsStillChecked()
     {
-        byte[] assemblyImage = File.ReadAllBytes(_fixturePath);
-        byte[] originalName = Encoding.UTF8.GetBytes("Azure.Functions.Cli.Abstractions");
-        byte[] mixedCaseName = Encoding.UTF8.GetBytes("azure.functions.cli.abstractions");
-        int nameOffset = assemblyImage.AsSpan().IndexOf(originalName);
-        nameOffset.Should().BeGreaterThanOrEqualTo(0);
-        assemblyImage.AsSpan(nameOffset + originalName.Length).IndexOf(originalName).Should().Be(-1);
-        mixedCaseName.CopyTo(assemblyImage.AsSpan(nameOffset));
-
-        var fileSystem = Substitute.For<IFileSystem>();
-        fileSystem.GetFile(AssemblyPath).Open(Arg.Any<FileStreamOptions>())
-            .Returns(_ => new MemoryStream(assemblyImage));
         var checker = new WorkloadAssemblyCompatibilityChecker(
-            fileSystem,
             new Version(_referencedVersion.Major - 1, 99));
 
-        FluentActions.Invoking(() => checker.Validate(PackageId, AssemblyPath))
+        FluentActions.Invoking(() => checker.Validate(
+                PackageId,
+                [CreateReference("azure.functions.cli.abstractions", _referencedVersion)]))
             .Should().ThrowExactly<InvalidWorkloadException>();
     }
 
     [Fact]
     public void Validate_NoAbstractionsReference_Succeeds()
     {
-        string path = typeof(FluentActions).Assembly.Location;
-        var checker = new WorkloadAssemblyCompatibilityChecker(new SystemFileSystem(), new Version(0, 0));
+        var checker = new WorkloadAssemblyCompatibilityChecker(new Version(0, 0));
 
-        FluentActions.Invoking(() => checker.Validate(PackageId, path)).Should().NotThrow();
+        FluentActions.Invoking(() => checker.Validate(PackageId, [CreateReference("System.Runtime", new Version(1, 0))]))
+            .Should().NotThrow();
     }
 
     [Fact]
-    public void Validate_InvalidAssembly_ThrowsInvalidWorkload()
+    public void Validate_ReferenceWithoutVersion_Throws()
     {
-        var fileSystem = Substitute.For<IFileSystem>();
-        fileSystem.GetFile(AssemblyPath).Open(Arg.Any<FileStreamOptions>())
-            .Returns(_ => new MemoryStream("not an assembly"u8.ToArray()));
-        var checker = new WorkloadAssemblyCompatibilityChecker(fileSystem);
+        var checker = new WorkloadAssemblyCompatibilityChecker();
 
-        InvalidWorkloadException ex = FluentActions.Invoking(() => checker.Validate(PackageId, AssemblyPath))
+        InvalidWorkloadException ex = FluentActions.Invoking(() => checker.Validate(
+                PackageId,
+                [new AssemblyName("Azure.Functions.Cli.Abstractions")]))
             .Should().ThrowExactly<InvalidWorkloadException>().Which;
 
-        ex.Message.Should().Contain("invalid assembly metadata");
-        ex.InnerException.Should().BeOfType<BadImageFormatException>();
+        ex.Message.Should().Contain("has no version");
     }
 
     [Fact]
-    public void Validate_AssemblyMissing_PropagatesFileNotFound()
-    {
-        var fileSystem = Substitute.For<IFileSystem>();
-        var failure = new FileNotFoundException("Assembly was not found.", AssemblyPath);
-        fileSystem.GetFile(AssemblyPath).Open(Arg.Any<FileStreamOptions>()).Returns(_ => throw failure);
-        var checker = new WorkloadAssemblyCompatibilityChecker(fileSystem);
-
-        FluentActions.Invoking(() => checker.Validate(PackageId, AssemblyPath))
-            .Should().ThrowExactly<FileNotFoundException>().Which.Should().BeSameAs(failure);
-    }
-
-    [Fact]
-    public void Ctor_NullVersion_Throws()
-        => FluentActions.Invoking(() => new WorkloadAssemblyCompatibilityChecker(Substitute.For<IFileSystem>(), null!))
+    public void Validate_NullReferences_Throws()
+        => FluentActions.Invoking(() => new WorkloadAssemblyCompatibilityChecker().Validate(PackageId, null!))
             .Should().ThrowExactly<ArgumentNullException>();
 
     [Fact]
-    public void Ctor_NullFileSystem_Throws()
+    public void Ctor_NullVersion_Throws()
         => FluentActions.Invoking(() => new WorkloadAssemblyCompatibilityChecker(null!)).Should().ThrowExactly<ArgumentNullException>();
+
+    private static AssemblyName CreateReference(string name, Version version)
+        => new($"{name}, Version={version}");
 }

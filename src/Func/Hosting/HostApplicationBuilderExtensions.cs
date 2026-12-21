@@ -37,8 +37,7 @@ internal static class HostApplicationBuilderExtensions
         IInteractionService interaction = ResolveSingletonInstance<IInteractionService>(builder);
         WorkloadPathsOptions paths = TryResolveSingletonInstance<WorkloadPathsOptions>(builder)
             ?? new WorkloadPathsOptions();
-        IO.IFileSystem fileSystem = ResolveSingletonInstance<IO.IFileSystem>(builder);
-        return WorkloadRegistration.RegisterWorkloadsAsync(builder.Services, paths, interaction, fileSystem, cancellationToken);
+        return WorkloadRegistration.RegisterWorkloadsAsync(builder.Services, paths, interaction, cancellationToken);
     }
 
     /// <summary>
