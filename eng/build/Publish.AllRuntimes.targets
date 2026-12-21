@@ -21,7 +21,7 @@
     <PropertyGroup>
       <_PublishRidsInParallel>true</_PublishRidsInParallel>
       <!-- Avoid running multiple memory-intensive ReadyToRun compilations on one CI agent. -->
-      <_PublishRidsInParallel Condition="'$(CI)' == 'true'">false</_PublishRidsInParallel>
+      <_PublishRidsInParallel Condition="'$(CI)' == 'true' AND '$(PublishReadyToRun)' == 'true'">false</_PublishRidsInParallel>
     </PropertyGroup>
 
     <MSBuild Projects="@(ProjectToPublish)" Targets="Publish" BuildInParallel="$(_PublishRidsInParallel)" />

@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text;
+using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.Events;
 using Microsoft.Extensions.Logging;
 
@@ -11,7 +12,7 @@ namespace Azure.Functions.Cli.Hosting.Dashboard;
 /// <summary>
 /// Mirrors dashboard events to a plain text log file.
 /// </summary>
-internal sealed class DashboardLogFileSink(TextWriter writer) : IDashboardEventSink
+internal sealed class DashboardLogFileSink(TextWriter writer) : IDashboardEventSink, IAsyncDisposable
 {
     private readonly TextWriter _writer = writer ?? throw new ArgumentNullException(nameof(writer));
     private int _disposed;
@@ -49,6 +50,13 @@ internal sealed class DashboardLogFileSink(TextWriter writer) : IDashboardEventS
         {
             await _writer.DisposeAsync();
         }
+    }
+
+    public async Task WriteFailureAsync(string message, CancellationToken cancellationToken)
+    {
+        string redactedMessage = DiagnosticUrlRedactor.RedactText(message);
+        await _writer.WriteLineAsync($"[error] Azure Functions CLI: {redactedMessage}".AsMemory(), cancellationToken);
+        await _writer.FlushAsync(cancellationToken);
     }
 
     private static string FormatEntry(HostLogEntry entry)

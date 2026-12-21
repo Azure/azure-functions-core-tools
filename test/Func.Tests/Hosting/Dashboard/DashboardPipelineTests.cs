@@ -116,7 +116,7 @@ public class DashboardPipelineTests
             }));
         source.Complete();
         var writer = new StringWriter();
-        var sink = new DashboardLogFileSink(writer);
+        await using var sink = new DashboardLogFileSink(writer);
         var renderer = new ShutdownRequestingRenderer();
         var pipeline = new DashboardPipeline(state, source, renderer, sink);
 

@@ -238,7 +238,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         {
             foreach (string failure in failures)
             {
-                _interaction.WriteError(failure);
+                _interaction.WriteError(DiagnosticUrlRedactor.RedactText(failure));
             }
 
             return 1;
@@ -259,7 +259,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         }
         catch (InvalidOperationException ex)
         {
-            WriteError(ex.Message);
+            WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return 1;
         }
 
@@ -280,7 +280,7 @@ internal sealed class NewCreateCommand : TemplateCommand
 
         if (preflight.Status != CreationResultStatus.Success || HasExistingFileChanges(preflight))
         {
-            WriteError(DescribeCreationFailure(template, name, parameters, preflight));
+            WriteError(DescribeCreationFailure(template, name, parameters, preflight, outputPath));
             return 1;
         }
 
@@ -288,11 +288,10 @@ internal sealed class NewCreateCommand : TemplateCommand
             name, outputPath, parameters, force: false, dryRun: false, cancellationToken);
         if (result.Status != CreationResultStatus.Success)
         {
-            WriteError(DescribeCreationFailure(template, name, parameters, result));
+            WriteError(DescribeCreationFailure(template, name, parameters, result, outputPath));
             return 1;
         }
 
-        string[] files = [.. result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? []];
         PostActionExecutionStatus status = PostActionExecutionStatus.Success;
         if (result.CreationResult?.PostActions.Count > 0)
         {
@@ -313,11 +312,6 @@ internal sealed class NewCreateCommand : TemplateCommand
         }
 
         _interaction.WriteSuccess($"Created function '{name}' from template '{template.Identity}'.");
-        foreach (string file in files)
-        {
-            _interaction.WriteLine($"  {file}");
-        }
-
         return 0;
     }
 
@@ -467,7 +461,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
         {
-            WriteError(ex.Message);
+            WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return null;
         }
     }
@@ -544,7 +538,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         }
         catch (InvalidOperationException ex)
         {
-            WriteError(ex.Message);
+            WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return 1;
         }
 
@@ -616,17 +610,19 @@ internal sealed class NewCreateCommand : TemplateCommand
         return 1;
     }
 
-    private static string DescribeCreationFailure(
+    private string DescribeCreationFailure(
         FuncTemplateInfo template,
         string name,
         IReadOnlyDictionary<string, string> parameters,
-        ITemplateCreationResult result)
+        ITemplateCreationResult result,
+        string outputPath)
     {
         if (HasExistingFileChanges(result) || result.Status == CreationResultStatus.DestructiveChangesDetected)
         {
+            string currentDirectory = _fileSystem.CurrentDirectory.FullName;
             IEnumerable<string> existingFiles = result.CreationEffects?.FileChanges
                 .Where(change => change.ChangeKind != ChangeKind.Create)
-                .Select(change => change.TargetRelativePath) ?? [];
+                .Select(change => TemplateOutputPaths.ToDisplayPath(change.TargetRelativePath, outputPath, currentDirectory)) ?? [];
             return $"Cannot create function '{name}' because these files already exist: {string.Join(", ", existingFiles)}. "
                 + "Choose a different function name or move the existing files.";
         }

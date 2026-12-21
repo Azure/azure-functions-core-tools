@@ -39,6 +39,7 @@ public sealed class NewCommandTests : IDisposable
     private readonly TestInteractionService _interaction = new();
     private readonly IFunctionsProjectResolver _projectResolver = Substitute.For<IFunctionsProjectResolver>();
     private readonly IProjectStackConfiguration _configuration = Substitute.For<IProjectStackConfiguration>();
+    private readonly Cli.IO.IFileSystem _fileSystem = Substitute.For<Cli.IO.IFileSystem>();
 
     public NewCommandTests()
     {
@@ -47,6 +48,12 @@ public sealed class NewCommandTests : IDisposable
         _project = Path.Combine(_root, "project");
         Directory.CreateDirectory(_project);
         _configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(HasProjectConfig: true));
+
+        // Run as if the user invoked the command from the project folder.
+        SystemFileSystem system = new();
+        _fileSystem.CurrentDirectory.Returns(system.GetDirectory(_project));
+        _fileSystem.GetDirectory(Arg.Any<string>()).Returns(call => system.GetDirectory(call.Arg<string>()));
+        _fileSystem.GetFile(Arg.Any<string>()).Returns(call => system.GetFile(call.Arg<string>()));
     }
 
     public void Dispose()
@@ -387,7 +394,7 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders", "--non-interactive");
 
         exitCode.Should().Be(0, _interaction.AllOutput);
-        _interaction.Lines.Should().Equal($"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs");
+        _interaction.Lines.Should().Equal($"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.");
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
     }
 
@@ -751,8 +758,7 @@ public sealed class NewCommandTests : IDisposable
         exitCode.Should().Be(0, interaction.AllOutput);
         interaction.Lines.Should().Equal(
             "INPUT: Function name (default: HttpFunction)",
-            $"SUCCESS: Created function 'HttpFunction' from template '{CSharpHttp}'.",
-            "  ./HttpFunction.cs");
+            $"SUCCESS: Created function 'HttpFunction' from template '{CSharpHttp}'.");
     }
 
     [Fact]
@@ -907,8 +913,7 @@ public sealed class NewCommandTests : IDisposable
             "INPUT: Function name (default: HttpFunction)",
             "WARNING: The function name cannot be blank.",
             "INPUT: Function name (default: HttpFunction)",
-            $"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.",
-            "  ./Orders.cs");
+            $"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.");
     }
 
     [Theory]
@@ -1118,11 +1123,30 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            "ERROR: Cannot create function 'Orders' because these files already exist: ./Orders.cs. "
+            "ERROR: Cannot create function 'Orders' because these files already exist: Orders.cs. "
                 + "Choose a different function name or move the existing files.");
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("existing");
         File.ReadAllText(Path.Combine(_project, "keep.txt")).Should().Be("keep");
         Directory.EnumerateFileSystemEntries(_project).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task ExistingFile_InOutputSubdirectory_ReportsPathRelativeToCurrentDirectory()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string output = Path.Combine(_project, "Http");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "Orders.cs"), "existing");
+
+        int exitCode = await InvokeAsync(CreateCommand(), ["http", "--output", output, "--name", "Orders"]);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: Cannot create function 'Orders' because these files already exist: {Path.Combine("Http", "Orders.cs")}. "
+                + "Choose a different function name or move the existing files.");
+        File.ReadAllText(Path.Combine(output, "Orders.cs")).Should().Be("existing");
     }
 
     [Theory]
@@ -1301,7 +1325,7 @@ public sealed class NewCommandTests : IDisposable
         if (succeeds)
         {
             _interaction.Lines.Should().NotContain(line => line.StartsWith("ERROR:", StringComparison.Ordinal))
-                .And.EndWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs"]);
+                .And.EndWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'."]);
         }
         else
         {
@@ -1337,7 +1361,7 @@ public sealed class NewCommandTests : IDisposable
         interaction.Lines.Should().NotContain(line => line.StartsWith("ERROR:", StringComparison.Ordinal))
             .And.Contain(line => line.StartsWith("WARNING: Execution of 'Run script' post action", StringComparison.Ordinal))
             .And.Contain("Manual instructions: Register the function manually.");
-        interaction.Lines.Should().EndWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs"]);
+        interaction.Lines.Should().EndWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'."]);
     }
 
     [Theory]
@@ -1586,13 +1610,13 @@ public sealed class NewCommandTests : IDisposable
         IInteractionService console = interaction ?? _interaction;
         ITemplaterFactory factory = templaterFactory ?? TemplateFixtures.CreateTemplaterFactory(_home);
         NewAppTemplateHandler handler = CreateAppTemplateHandler(console, factory);
-        return NewCommandBuilder.Create(console, _projectResolver, factory, _configuration, handler);
+        return NewCommandBuilder.Create(console, _projectResolver, factory, _configuration, handler, fileSystem: _fileSystem);
     }
 
     private NewAppTemplateHandler CreateAppTemplateHandler(IInteractionService console, ITemplaterFactory factory)
         => new(new NewAppWorkflow(console, Substitute.For<IWorkloadHintRenderer>(), _configuration, new InstalledProjectStackCatalog([]),
             _projectResolver, Substitute.For<IHostJsonBundleSectionReader>(), new InstalledBundleScanner(Substitute.For<IInstalledBundleWorkloads>())),
-            factory, new SystemFileSystem());
+            factory, _fileSystem);
 
     private async Task InstallAsync(bool includeBasicPackage = false)
     {

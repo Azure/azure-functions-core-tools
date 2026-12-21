@@ -59,7 +59,8 @@ internal sealed class StartHostInitializationStep(IHostProcessRunner hostProcess
                 }
             }
 
-            var startContext = new HostProcessStartContext(hostWorkload, hostRunContext, context.Options, outputInterceptor);
+            string secretsPath = context.State.HostSecretsPath ?? throw new InvalidOperationException("Host secrets path was not prepared.");
+            var startContext = new HostProcessStartContext(hostWorkload, hostRunContext, context.Options, secretsPath, outputInterceptor);
             context.State.EventStream = await _hostProcessRunner.StartAsync(startContext, cancellationToken);
         }
 
