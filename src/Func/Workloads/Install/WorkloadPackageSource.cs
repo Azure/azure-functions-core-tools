@@ -22,18 +22,30 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
 
         bool effectiveIncludePrerelease = IncludePrerelease(includePrerelease);
-        if (!exact && await FindAliasAsync(packageId, version, source, effectiveIncludePrerelease, cancellationToken) is { } alias)
+        ResolvedPackage? alias = exact ? null : await FindAliasAsync(packageId, version, source, effectiveIncludePrerelease, cancellationToken);
+        if (alias is null)
         {
-            return alias;
+            ResolvedPackage? resolved = version is null
+                ? await _catalog.ResolveLatestVersionAsync(
+                    packageId, effectiveIncludePrerelease, currentVersion: null, allowMajor: true, source, cancellationToken)
+                : await _catalog.ResolveVersionAsync(packageId, version, source, cancellationToken);
+            if (resolved is not null)
+            {
+                return resolved;
+            }
         }
 
-        ResolvedPackage? resolved = version is null
-            ? await _catalog.ResolveLatestVersionAsync(
-                packageId, effectiveIncludePrerelease, currentVersion: null, allowMajor: true, source, cancellationToken)
-            : await _catalog.ResolveVersionAsync(packageId, version, source, cancellationToken);
-        if (resolved is not null)
+        if (!exact && version is null && !effectiveIncludePrerelease &&
+            (alias is null || !FirstPartyWorkloadPackage.IsFirstParty(alias.PackageId)) &&
+            await HasPrereleaseAliasAsync(packageId, source, cancellationToken))
         {
-            return resolved;
+            throw new WorkloadPackageNotFoundException(
+                $"A matching prerelease is available for workload alias '{packageId}'. Pass --prerelease to include prerelease versions.");
+        }
+
+        if (alias is not null)
+        {
+            return alias with { IsAliasMatch = true };
         }
 
         string detail = version is null
@@ -163,6 +175,15 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
             [var match] => new ResolvedPackage(match.PackageId, match.LatestVersion, match.Source),
             _ => throw new AmbiguousPackageMatchException(alias, [.. matches.Select(row => row.PackageId)]),
         };
+    }
+
+    private async Task<bool> HasPrereleaseAliasAsync(string alias, string? source, CancellationToken cancellationToken)
+    {
+        CatalogSearchQuery query = new() { Source = source, IncludePrerelease = true };
+        IReadOnlyList<CatalogSearchResult> rows = await _catalog.SearchAsync(query, cancellationToken);
+        return rows.Any(row => row.LatestVersion.IsPrerelease
+            && FirstPartyWorkloadPackage.IsFirstParty(row.PackageId)
+            && row.Aliases.Contains(alias, StringComparer.OrdinalIgnoreCase));
     }
 
     private bool IncludePrerelease(bool? includePrerelease)

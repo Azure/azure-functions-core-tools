@@ -42,7 +42,7 @@ public sealed class WorkloadPackageSourceTests : IDisposable
     public async Task ResolveAsync_AliasPrefersPointerPackage()
     {
         const string alias = "example";
-        ResolvedPackage expected = Package("example.pointer", "1.0.0");
+        ResolvedPackage expected = Package("example.pointer", "1.0.0") with { IsAliasMatch = true };
         _catalog.SearchAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
             .Returns(
             [
@@ -178,6 +178,66 @@ public sealed class WorkloadPackageSourceTests : IDisposable
 
         await act.Should().ThrowExactlyAsync<WorkloadPackageNotFoundException>()
             .WithMessage("*No matching version*Pass --prerelease*");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolveAsync_FirstPartyPrereleaseAlias_RecommendsOptingIn(bool hasThirdPartyStableMatch)
+    {
+        const string alias = "example";
+        const string feed = "https://example.test/v3/index.json";
+        CatalogSearchResult prerelease = SearchResult("Azure.Functions.Cli.Workloads.Example", "EXAMPLE", "workload") with
+        {
+            LatestVersion = NuGetVersion.Parse("1.0.0-preview.1"),
+        };
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        _catalog.SearchAsync(Arg.Is<CatalogSearchQuery>(q => q.Source == feed && q.IncludePrerelease == false), cancellationToken)
+            .Returns(hasThirdPartyStableMatch ? [SearchResult("Other.Workload", alias, "workload")] : []);
+        _catalog.SearchAsync(Arg.Is<CatalogSearchQuery>(q => q.Source == feed && q.IncludePrerelease == true), cancellationToken)
+            .Returns([prerelease]);
+        WorkloadPackageSource source = NewSource();
+
+        Func<Task> act = () => source.ResolveAsync(alias, null, feed, includePrerelease: null, exact: false, cancellationToken);
+
+        var exception = await act.Should().ThrowExactlyAsync<WorkloadPackageNotFoundException>()
+            .WithMessage("*matching prerelease*workload alias 'example'*Pass --prerelease*");
+        exception.Which.Message.Should().NotContain("--allow-untrusted");
+        await _catalog.Received(1).SearchAsync(Arg.Is<CatalogSearchQuery>(q => q.IncludePrerelease == true), cancellationToken);
+
+        ResolvedPackage resolved = await source.ResolveAsync(alias, null, feed, includePrerelease: true, exact: false, cancellationToken);
+        resolved.PackageId.Should().Be(prerelease.PackageId);
+        resolved.Version.Should().Be(prerelease.LatestVersion);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_FirstPartyStableAlias_SkipsPrereleaseProbe()
+    {
+        const string alias = "example";
+        CatalogSearchResult stable = SearchResult("Azure.Functions.Cli.Workloads.Example", alias, "workload");
+        _catalog.SearchAsync(Arg.Is<CatalogSearchQuery>(q => q.IncludePrerelease == false), Arg.Any<CancellationToken>())
+            .Returns([stable]);
+
+        ResolvedPackage resolved = await NewSource().ResolveAsync(
+            alias, null, null, includePrerelease: false, exact: false, TestContext.Current.CancellationToken);
+
+        resolved.PackageId.Should().Be(stable.PackageId);
+        await _catalog.DidNotReceive().SearchAsync(Arg.Is<CatalogSearchQuery>(q => q.IncludePrerelease == true), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ResolveAsync_StablePackageIdFallback_SkipsPrereleaseProbe()
+    {
+        ResolvedPackage expected = Package("example.workload", "1.0.0");
+        _catalog.SearchAsync(Arg.Is<CatalogSearchQuery>(q => q.IncludePrerelease == false), Arg.Any<CancellationToken>())
+            .Returns([]);
+        _catalog.ResolveLatestVersionAsync(expected.PackageId, false, null, true, null, Arg.Any<CancellationToken>()).Returns(expected);
+
+        ResolvedPackage resolved = await NewSource().ResolveAsync(
+            expected.PackageId, null, null, includePrerelease: false, exact: false, TestContext.Current.CancellationToken);
+
+        resolved.Should().BeSameAs(expected);
+        await _catalog.DidNotReceive().SearchAsync(Arg.Is<CatalogSearchQuery>(q => q.IncludePrerelease == true), Arg.Any<CancellationToken>());
     }
 
     [Fact]

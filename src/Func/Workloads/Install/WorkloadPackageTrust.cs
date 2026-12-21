@@ -31,7 +31,8 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
 
     internal static IReadOnlyList<string> PublisherFingerprints => _trustedPublisherFingerprints;
 
-    public async Task<WorkloadPackageSnapshot> AcquireAsync(string path, bool allowUntrusted, CancellationToken cancellationToken)
+    public async Task<WorkloadPackageSnapshot> AcquireAsync(string path, bool allowUntrusted, CancellationToken cancellationToken,
+        bool suggestAllowUntrusted = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string directory = Path.Combine(Path.GetTempPath(), $"func-workload-trust-{Guid.NewGuid():N}");
@@ -56,7 +57,7 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
 
             // Keep the private copy alive and deny write/delete sharing while all consumers reopen it.
             guard = new FileStream(snapshotPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            await VerifyAsync(guard, allowUntrusted, cancellationToken);
+            await VerifyAsync(guard, allowUntrusted, suggestAllowUntrusted, cancellationToken);
 
             cancellationToken.ThrowIfCancellationRequested();
             return new WorkloadPackageSnapshot(directory, snapshotPath, guard);
@@ -74,7 +75,7 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
         }
     }
 
-    internal async Task VerifyAsync(Stream stream, bool allowUntrusted, CancellationToken cancellationToken)
+    private async Task VerifyAsync(Stream stream, bool allowUntrusted, bool suggestAllowUntrusted, CancellationToken cancellationToken)
     {
         try
         {
@@ -84,7 +85,7 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
                 string id = reader.NuspecReader.GetId();
                 if (!FirstPartyWorkloadPackage.IsFirstParty(id))
                 {
-                    throw Reject("The package id is outside the official azure.functions.cli.workloads. namespace.");
+                    throw Reject("The package id is outside the official azure.functions.cli.workloads. namespace.", suggestAllowUntrusted);
                 }
             }
 
@@ -95,7 +96,7 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
             }
             catch (ArgumentOutOfRangeException ex)
             {
-                throw Reject("The package author signature timestamp is invalid.", ex);
+                throw Reject("The package author signature timestamp is invalid.", suggestAllowUntrusted, ex);
             }
 
             if (signature is null && allowUntrusted)
@@ -105,7 +106,7 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
 
             if (!allowUntrusted && (signature is null || signature.Type != SignatureType.Author))
             {
-                throw Reject("A primary package author signature is required.");
+                throw Reject("A primary package author signature is required.", suggestAllowUntrusted);
             }
 
             PackageSignatureVerifier verifier = allowUntrusted
@@ -123,21 +124,20 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
             }
             catch (ArgumentOutOfRangeException ex)
             {
-                throw Reject("The package author signature timestamp is invalid.", ex);
+                throw Reject("The package author signature timestamp is invalid.", suggestAllowUntrusted, ex);
             }
 
             if (!result.IsValid)
             {
                 string details = string.Join(" ", result.Results.SelectMany(r => r.GetErrorIssues()).Select(issue => issue.Message));
-                throw Reject($"The package author signature, package integrity, or timestamp is invalid. {details}");
+                throw Reject($"The package author signature, package integrity, or timestamp is invalid. {details}", suggestAllowUntrusted);
             }
         }
         catch (Exception ex) when (ex is CryptographicException or PackagingException or InvalidDataException or System.Xml.XmlException)
         {
-            string message = allowUntrusted
-                ? "The workload archive is malformed or its signature integrity check failed."
-                : "Workload publisher verification failed. Only explicitly trusted development packages should be installed with --allow-untrusted.";
-            throw new InvalidWorkloadException(message, ex);
+            throw allowUntrusted
+                ? new InvalidWorkloadException("The workload archive is malformed or its signature integrity check failed.", ex)
+                : Reject(reason: null, suggestAllowUntrusted, ex);
         }
     }
 
@@ -181,11 +181,15 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
             repositoryCountersignatureVerificationBehavior: SignatureVerificationBehavior.Never,
             revocationMode: RevocationMode.Offline);
 
-    private static InvalidWorkloadException Reject(string reason)
-        => new($"Workload publisher verification failed: {reason} " +
-            "Use --allow-untrusted only for explicitly trusted development packages.");
+    private static InvalidWorkloadException Reject(string? reason, bool suggestAllowUntrusted, Exception? innerException = null)
+    {
+        const string failure = "Workload publisher verification failed";
+        string message = reason is null ? $"{failure}." : $"{failure}: {reason}";
+        if (suggestAllowUntrusted)
+        {
+            message += " Use --allow-untrusted only for explicitly trusted development packages.";
+        }
 
-    private static InvalidWorkloadException Reject(string reason, Exception innerException)
-        => new($"Workload publisher verification failed: {reason} " +
-            "Use --allow-untrusted only for explicitly trusted development packages.", innerException);
+        return innerException is null ? new InvalidWorkloadException(message) : new InvalidWorkloadException(message, innerException);
+    }
 }
