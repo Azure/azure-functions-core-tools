@@ -90,6 +90,48 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         launchInfo.StartInfo.ArgumentList.Should().Equal(["--urls", "http://127.0.0.1:9090"]);
     }
 
+    [Fact]
+    public void Create_WhenVerbose_SetsCliDebugForHostDiagnostics()
+    {
+        var factory = new HostProcessStartInfoFactory();
+        HostProcessStartContext context = CreateContext(port: null, enableAuth: false);
+        context = context with { Options = context.Options with { Verbose = true } };
+
+        HostProcessLaunchInfo launchInfo = factory.Create(context);
+
+        launchInfo.StartInfo.Environment[HostProcessStartInfoFactory.CliDebugEnvironmentVariable].Should().Be("1");
+    }
+
+    [Fact]
+    public void Create_WhenVerbose_PreservesExplicitCliDebugValue()
+    {
+        var factory = new HostProcessStartInfoFactory();
+        HostProcessStartContext context = CreateContext(
+            port: null,
+            enableAuth: false,
+            environmentVariables: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [HostProcessStartInfoFactory.CliDebugEnvironmentVariable] = "trace",
+            });
+        context = context with { Options = context.Options with { Verbose = true } };
+
+        HostProcessLaunchInfo launchInfo = factory.Create(context);
+
+        launchInfo.StartInfo.Environment[HostProcessStartInfoFactory.CliDebugEnvironmentVariable].Should().Be("trace");
+    }
+
+    [Fact]
+    public void Create_WhenNotVerbose_DoesNotSetCliDebug()
+    {
+        var factory = new HostProcessStartInfoFactory();
+        HostProcessStartContext context = CreateContext(port: null, enableAuth: false);
+
+        HostProcessLaunchInfo launchInfo = factory.Create(context);
+
+        launchInfo.StartInfo.Environment.ContainsKey(HostProcessStartInfoFactory.CliDebugEnvironmentVariable)
+            .Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(65536)]
