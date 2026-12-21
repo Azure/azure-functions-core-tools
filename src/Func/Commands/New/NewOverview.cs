@@ -54,7 +54,7 @@ internal sealed class NewOverview(IInteractionService interaction, ITemplaterFac
         WriteExample("Create a project from the default template.", $"{command} app");
         WriteExample("Create from a specific template outside any existing Functions project.",
             $"{command} {projectTemplate} --output <new-or-empty-directory>");
-        WriteExample("Add a function inside an initialized project using that language.", $"{command} {itemTemplate}");
+        WriteExample("Add an item inside an initialized project using that language.", $"{command} {itemTemplate}");
 
         _interaction.WriteSectionHeader("Next steps");
         _interaction.WriteBlankLine();

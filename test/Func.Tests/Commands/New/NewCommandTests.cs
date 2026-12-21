@@ -785,7 +785,7 @@ public sealed class NewCommandTests : IDisposable
         _interaction.Lines.Should().ContainInOrder(
             "HINT: Create from a specific template outside any existing Functions project.",
             "  azfunc new zeta-proj --language C# --output <new-or-empty-directory>",
-            "HINT: Add a function inside an initialized project using that language.",
+            "HINT: Add an item inside an initialized project using that language.",
             "  azfunc new example0 --language C#");
         _interaction.AllOutput.Should().NotContain("Hidden trigger").And.NotContain("Example 6")
             .And.NotContain("Zeta project").And.NotContain("INPUT:");
