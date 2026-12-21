@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Workloads.Host.Logging;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Azure.WebJobs.Script;
+using Microsoft.Azure.WebJobs.Script.WebHost;
 using Microsoft.Azure.WebJobs.Script.WebHost.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,10 +14,14 @@ using Microsoft.Extensions.Logging;
 
 namespace Azure.Functions.Cli.Workloads.Host;
 
-internal sealed class FunctionsHostRunner : IFunctionsHostRunner
+internal sealed class FunctionsHostRunner(IHostSecretsDirectoryInitializer secretsDirectoryInitializer) : IFunctionsHostRunner
 {
     // Contract with the CLI (see HostSecretsDirectory.EnvironmentVariable).
     internal const string SecretsPathEnvironmentVariable = "FUNC_CLI_SECRETS_PATH";
+    private const string SecretStorageTypeEnvironmentVariable = "AzureWebJobsSecretStorageType";
+
+    private readonly IHostSecretsDirectoryInitializer _secretsDirectoryInitializer = secretsDirectoryInitializer
+        ?? throw new ArgumentNullException(nameof(secretsDirectoryInitializer));
 
     public async Task RunAsync(string[] args, bool enableAuth, CancellationToken cancellationToken)
     {
@@ -45,6 +50,12 @@ internal sealed class FunctionsHostRunner : IFunctionsHostRunner
                 services.AddSingleton<HostListeningEventEmitter>();
             })
             .Build();
+
+        ISecretManagerProvider secretManagerProvider = host.Services.GetRequiredService<ISecretManagerProvider>();
+        _secretsDirectoryInitializer.EnsureCreatedIfRequired(
+            hostOptions.SecretsPath,
+            secretManagerProvider.SecretsEnabled,
+            Environment.GetEnvironmentVariable(SecretStorageTypeEnvironmentVariable));
 
         RegisterStartupEmission(host.Services);
         await host.RunAsync(cancellationToken);

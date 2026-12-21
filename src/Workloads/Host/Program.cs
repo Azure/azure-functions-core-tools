@@ -23,6 +23,7 @@ internal static class Program
 
         HostApplicationBuilder builder = DotnetHost.CreateEmptyApplicationBuilder(null);
         builder.Services.AddSingleton<HostShell>();
+        builder.Services.AddSingleton<IHostSecretsDirectoryInitializer, HostSecretsDirectoryInitializer>();
         builder.Services.AddSingleton<IFunctionsHostRunner, FunctionsHostRunner>();
 
         using IHost shellHost = builder.Build();

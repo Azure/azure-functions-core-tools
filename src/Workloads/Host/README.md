@@ -27,8 +27,9 @@ azfunc run
 Run `azfunc run -?` for more options.
 
 When launching the host, `azfunc run` sets `FUNC_CLI_SECRETS_PATH` to the app's
-folder for file-based host secrets. The host requires an absolute path and
-ignores deferred worker settings that try to override it.
+folder for file-based host secrets. The host requires an absolute path, ignores
+deferred worker settings that try to override it, and creates the folder only
+when the configured secrets backend needs local files.
 
 ## Learn more
 

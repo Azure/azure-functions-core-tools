@@ -52,7 +52,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
             ?? throw new InvalidOperationException("Functions worker was not resolved.");
 
         Dictionary<string, string> environmentVariables = BuildEnvironmentVariables(context, project, worker);
-        context.State.HostSecretsPath = EnsureSecretsDirectory(project);
+        context.State.HostSecretsPath = _hostSecretsDirectory.GetPath(project.WorkingDirectory.FullName);
 
         // Emit stack-specific startup notices through the structured renderer so JSON mode
         // is not corrupted by plain-text writes.
@@ -138,22 +138,6 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         }
 
         return environmentVariables;
-    }
-
-    private string EnsureSecretsDirectory(FunctionsProject project)
-    {
-        try
-        {
-            return _hostSecretsDirectory.EnsureCreated(project.WorkingDirectory.FullName);
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
-        {
-            throw new GracefulException(
-                $"Azure Functions CLI could not create the host secrets folder: {ex.Message} "
-                + $"Check the permissions on the CLI home folder, or set {Abstractions.Common.Constants.FuncHomeEnvironmentVariable} to a folder you can write to.",
-                ex,
-                isUserError: true);
-        }
     }
 
     private void MergeLocalSettingsValues(IReadOnlyDictionary<string, string> values, Dictionary<string, string> environmentVariables)

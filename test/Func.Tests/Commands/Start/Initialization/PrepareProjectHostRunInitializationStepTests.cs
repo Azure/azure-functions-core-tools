@@ -157,10 +157,10 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     }
 
     [Fact]
-    public async Task SecretsPath_IsCreatedForProjectAndKeptOutOfProjectEnvironment()
+    public async Task SecretsPath_IsResolvedForProjectAndKeptOutOfProjectEnvironment()
     {
         string secretsPath = Path.Combine(_projectDir, "home", "host", "secrets", "app");
-        _hostSecrets.EnsureCreated(Path.GetFullPath(_projectDir)).Returns(secretsPath);
+        _hostSecrets.GetPath(Path.GetFullPath(_projectDir)).Returns(secretsPath);
         SetLocalSettings(new() { [HostSecretsDirectory.EnvironmentVariable] = "fromFile" });
         StartInitializationStepContext context = NewContext();
 
@@ -168,24 +168,6 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
 
         context.State.HostSecretsPath.Should().Be(secretsPath);
         context.State.HostRunContext!.EnvironmentVariables.Values.Should().NotContain(secretsPath);
-    }
-
-    [Fact]
-    public async Task SecretsPath_CreationFails_ThrowsUserError()
-    {
-        var failure = new UnauthorizedAccessException("Access denied.");
-        _hostSecrets.EnsureCreated(Arg.Any<string>()).Returns(_ => throw failure);
-        SetLocalSettings([]);
-        var project = new FakeProject(_projectDir);
-        StartInitializationStepContext context = NewContext(project);
-
-        Func<Task> action = () => NewStep().ExecuteAsync(context, CancellationToken.None);
-
-        GracefulException exception = (await action.Should().ThrowExactlyAsync<GracefulException>()).Which;
-        exception.IsUserError.Should().BeTrue();
-        exception.InnerException.Should().BeSameAs(failure);
-        exception.Message.Should().Contain("Access denied.").And.Contain("FUNC_CLI_HOME");
-        project.PrepareCalled.Should().BeFalse();
     }
 
     [Fact]
