@@ -23,10 +23,10 @@ internal sealed class WorkloadAssemblyCompatibilityChecker(Version bundledAbstra
     }
 
     /// <summary>
-    /// Throws when the assembly references a newer major or minor version of Abstractions than the CLI provides.
+    /// Requires the referenced Abstractions major version to match the bundled version and the referenced minor version to be no higher.
     /// </summary>
     /// <exception cref="InvalidWorkloadException">
-    /// The referenced Abstractions version is newer than the bundled version.
+    /// The Abstractions reference has no version, has a different major version, or has a higher minor version.
     /// </exception>
     public void Validate(string packageId, IReadOnlyList<AssemblyName> referencedAssemblies)
     {
@@ -52,10 +52,10 @@ internal sealed class WorkloadAssemblyCompatibilityChecker(Version bundledAbstra
                 $"[{packageId}] Could not load workload: it requires {AbstractionsAssemblyName} " +
                 $"{referencedVersion.Major}.{referencedVersion.Minor}, but this CLI provides " +
                 $"{_bundledAbstractionsVersion.Major}.{_bundledAbstractionsVersion.Minor}. " +
-                "Update the CLI or install a workload version compatible with this CLI.");
+                "Use a compatible CLI version or install a workload version compatible with this CLI.");
         }
     }
 
     internal static bool IsCompatible(Version referenced, Version bundled)
-        => referenced.Major < bundled.Major || (referenced.Major == bundled.Major && referenced.Minor <= bundled.Minor);
+        => referenced.Major == bundled.Major && referenced.Minor <= bundled.Minor;
 }

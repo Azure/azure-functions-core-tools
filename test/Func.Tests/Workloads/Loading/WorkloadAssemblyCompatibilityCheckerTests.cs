@@ -18,10 +18,10 @@ public class WorkloadAssemblyCompatibilityCheckerTests
     [InlineData("1.2.0.0", "1.2.0.0", true)]
     [InlineData("1.2.9.9", "1.2.0.0", true)]
     [InlineData("1.2.0.0", "1.3.0.0", true)]
-    [InlineData("1.9.0.0", "2.0.0.0", true)]
+    [InlineData("1.9.0.0", "2.0.0.0", false)]
     [InlineData("1.3.0.0", "1.2.9.9", false)]
     [InlineData("2.0.0.0", "1.9.0.0", false)]
-    public void IsCompatible_ComparesMajorAndMinorOnly(string referenced, string bundled, bool expected)
+    public void IsCompatible_RequiresMatchingMajorAndSupportedMinor(string referenced, string bundled, bool expected)
     {
         bool result = WorkloadAssemblyCompatibilityChecker.IsCompatible(Version.Parse(referenced), Version.Parse(bundled));
 
@@ -38,18 +38,18 @@ public class WorkloadAssemblyCompatibilityCheckerTests
     }
 
     [Fact]
-    public void Validate_ReferencedVersionIsNewer_Throws()
+    public void Validate_ReferencedMajorVersionIsOlder_Throws()
     {
-        var checker = new WorkloadAssemblyCompatibilityChecker(new Version(_referencedVersion.Major - 1, 99));
+        var checker = new WorkloadAssemblyCompatibilityChecker(new Version(2, 0));
 
         InvalidWorkloadException ex = FluentActions.Invoking(() => checker.Validate(
                 PackageId,
-                [CreateReference("Azure.Functions.Cli.Abstractions", _referencedVersion)]))
+                [CreateReference("Azure.Functions.Cli.Abstractions", new Version(1, 9))]))
             .Should().ThrowExactly<InvalidWorkloadException>().Which;
 
         ex.Message.Should().StartWith($"[{PackageId}]");
-        ex.Message.Should().Contain($"requires Azure.Functions.Cli.Abstractions {_referencedVersion.Major}.{_referencedVersion.Minor}");
-        ex.Message.Should().Contain($"this CLI provides {_referencedVersion.Major - 1}.99");
+        ex.Message.Should().Contain("requires Azure.Functions.Cli.Abstractions 1.9");
+        ex.Message.Should().Contain("this CLI provides 2.0");
     }
 
     [Fact]
