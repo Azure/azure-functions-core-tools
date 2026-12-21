@@ -115,7 +115,7 @@ Before reading the workload manifest, installation checks the `.nuspec` package 
 
 After loading the entry assembly into its collectible context, but before resolving the workload's entry-point type, the CLI checks its assembly references. If the assembly references `Azure.Functions.Cli.Abstractions`, the reference must have the same major version as the copy bundled with the CLI and a minor version no greater than the bundled minor version. Build and revision numbers are ignored. An incompatible reference produces a clear contract error instead of a later type-load failure.
 
-The SDK adds `FuncCliWorkload` with contract version `1.0` to regular workloads and RID pointers. If the project already declares that package type, the SDK keeps its version (including an omitted version) and preserves any other declared types. RID implementations still use `FuncCliWorkloadRidPackage` without a contract version.
+The SDK adds `FuncCliWorkload` to regular workloads and RID pointers using the major and minor version of the Abstractions project. If the workload already declares that package type, the SDK keeps its version (including an omitted version) and preserves any other declared types. RID implementations still use `FuncCliWorkloadRidPackage` without a contract version.
 
 ### Runtime-specific workload packages
 

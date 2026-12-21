@@ -11,14 +11,14 @@ public class WorkloadPackageTypeTests
 {
     [Theory]
     [Trait("Category", "Integration")]
-    [InlineData("", "", "", "FuncCliWorkload, 1.0")]
-    [InlineData("win-x64", "", "", "FuncCliWorkload, 1.0")]
-    [InlineData("win-x64", "win-x64", "", "FuncCliWorkloadRidPackage")]
-    [InlineData("", "", "Custom, 2.0", "FuncCliWorkload, 1.0;Custom, 2.0")]
-    [InlineData("", "", "funccliworkload;Custom, 2.0", "funccliworkload;Custom, 2.0")]
-    [InlineData("win-x64", "", "FuncCliWorkload, 0.5;Custom, 2.0", "FuncCliWorkload, 0.5;Custom, 2.0")]
+    [InlineData("", "", "", true, "FuncCliWorkload, 3.7")]
+    [InlineData("win-x64", "", "", true, "FuncCliWorkload, 3.7")]
+    [InlineData("win-x64", "win-x64", "", false, "FuncCliWorkloadRidPackage")]
+    [InlineData("", "", "Custom, 2.0", false, "FuncCliWorkload, 4.2;Custom, 2.0")]
+    [InlineData("", "", "funccliworkload;Custom, 2.0", false, "funccliworkload;Custom, 2.0")]
+    [InlineData("win-x64", "", "FuncCliWorkload, 0.5;Custom, 2.0", false, "FuncCliWorkload, 0.5;Custom, 2.0")]
     public async Task SetWorkloadPackageType_SetsContractVersionOnlyForNewOuterTypes(
-        string runtimeIdentifiers, string runtimeIdentifier, string packageType, string expected)
+        string runtimeIdentifiers, string runtimeIdentifier, string packageType, bool hasReference, string expected)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         DirectoryInfo directory = Directory.CreateTempSubdirectory("workload-package-type-");
@@ -26,6 +26,15 @@ public class WorkloadPackageTypeTests
         {
             string project = Path.Combine(directory.FullName, "Workload.csproj");
             string targets = Path.Combine(AppContext.BaseDirectory, "Workload.Pack.targets");
+            string reference = hasReference ? """<ProjectReference Include="Referenced/Abstractions.csproj" />""" : string.Empty;
+            string abstractionsFolder = hasReference ? "Referenced" : "Abstractions";
+            Directory.CreateDirectory(Path.Combine(directory.FullName, abstractionsFolder));
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, abstractionsFolder, "Abstractions.csproj"), $"""
+                <Project>
+                  <Target Name="GetWorkloadContractVersion" Returns="{(hasReference ? "3.7" : "4.2")}" />
+                </Project>
+                """, cancellationToken);
+
             await File.WriteAllTextAsync(project, $"""
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup>
@@ -33,7 +42,9 @@ public class WorkloadPackageTypeTests
                     <RuntimeIdentifiers>{runtimeIdentifiers}</RuntimeIdentifiers>
                     <RuntimeIdentifier>{runtimeIdentifier}</RuntimeIdentifier>
                     <PackageType>{packageType}</PackageType>
+                    <SrcRoot>$(MSBuildProjectDirectory)/</SrcRoot>
                   </PropertyGroup>
+                  <ItemGroup>{reference}</ItemGroup>
                   <Import Project="{SecurityElement.Escape(targets)}" />
                   <Target Name="ReadPackPackageTypes" DependsOnTargets="SetWorkloadPackageType">
                     <ItemGroup>

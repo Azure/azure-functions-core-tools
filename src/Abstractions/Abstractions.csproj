@@ -16,4 +16,6 @@
     <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
   </ItemGroup>
 
+  <Target Name="GetWorkloadContractVersion" Returns="$([System.Version]::Parse('$(VersionPrefix)').ToString(2))" />
+
 </Project>

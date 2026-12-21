@@ -38,7 +38,6 @@
     <PropertyGroup>
       <_WorkloadPackageType Condition="'$(RuntimeIdentifier)' != '' AND $(CreateRidSpecificWorkloadPackages)">FuncCliWorkloadRidPackage</_WorkloadPackageType>
       <_WorkloadPackageType Condition="'$(_WorkloadPackageType)' == ''">FuncCliWorkload</_WorkloadPackageType>
-      <_WorkloadPackageContractVersion>1.0</_WorkloadPackageContractVersion>
     </PropertyGroup>
 
     <AddPackageType Condition="'$(_WorkloadPackageType)' == 'FuncCliWorkload'"
@@ -48,6 +47,22 @@
 
     <!-- Match by name with AddPackageType before adding a versioned entry to the list. -->
     <PropertyGroup Condition="'$(_WorkloadPackageType)' == 'FuncCliWorkload' AND '$(_UpdatedWorkloadPackageType)' != '$(PackageType)'">
+      <_AddVersionedWorkloadPackageType>true</_AddVersionedWorkloadPackageType>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_AddVersionedWorkloadPackageType)' == 'true'">
+      <_WorkloadAbstractionsProject Include="@(ProjectReference)" Condition="'%(ProjectReference.Filename)%(ProjectReference.Extension)' == 'Abstractions.csproj'" />
+      <!-- Content-only workloads do not reference the contract assembly directly. -->
+      <_WorkloadAbstractionsProject Include="$(SrcRoot)Abstractions/Abstractions.csproj" Condition="'@(_WorkloadAbstractionsProject)' == ''" />
+    </ItemGroup>
+
+    <MSBuild Projects="@(_WorkloadAbstractionsProject)" Targets="GetWorkloadContractVersion"
+      RemoveProperties="TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;SelfContained"
+      Condition="'$(_AddVersionedWorkloadPackageType)' == 'true'">
+      <Output TaskParameter="TargetOutputs" PropertyName="_WorkloadPackageContractVersion" />
+    </MSBuild>
+
+    <PropertyGroup Condition="'$(_AddVersionedWorkloadPackageType)' == 'true'">
       <_OtherWorkloadPackageTypes Condition="'$(PackageType)' != ''">;$(PackageType)</_OtherWorkloadPackageTypes>
       <PackageType>$(_WorkloadPackageType), $(_WorkloadPackageContractVersion)$(_OtherWorkloadPackageTypes)</PackageType>
     </PropertyGroup>
