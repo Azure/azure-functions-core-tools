@@ -3,6 +3,7 @@
 
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Discovery;
 
 namespace Azure.Functions.Cli.Workloads.Loading;
@@ -11,15 +12,17 @@ namespace Azure.Functions.Cli.Workloads.Loading;
 /// Verifies a workload assembly's <c>Azure.Functions.Cli.Abstractions</c> reference can be satisfied by the
 /// copy bundled with the CLI, reading metadata only so the workload is never loaded.
 /// </summary>
-internal sealed class WorkloadAssemblyCompatibilityChecker(Version bundledAbstractionsVersion)
+internal sealed class WorkloadAssemblyCompatibilityChecker(IFileSystem fileSystem, Version bundledAbstractionsVersion)
 {
     private const string AbstractionsAssemblyName = "Azure.Functions.Cli.Abstractions";
+
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     private readonly Version _bundledAbstractionsVersion = bundledAbstractionsVersion
         ?? throw new ArgumentNullException(nameof(bundledAbstractionsVersion));
 
-    public WorkloadAssemblyCompatibilityChecker()
-        : this(typeof(Workload).Assembly.GetName().Version!)
+    public WorkloadAssemblyCompatibilityChecker(IFileSystem fileSystem)
+        : this(fileSystem, typeof(Workload).Assembly.GetName().Version!)
     {
     }
 
@@ -27,7 +30,7 @@ internal sealed class WorkloadAssemblyCompatibilityChecker(Version bundledAbstra
     /// Throws when <paramref name="assemblyPath"/> references a newer major or minor version of Abstractions than the CLI provides.
     /// </summary>
     /// <exception cref="InvalidWorkloadException">
-    /// The assembly metadata cannot be read, or the referenced Abstractions version is newer than the bundled version.
+    /// The assembly metadata is invalid or missing, or the referenced Abstractions version is newer than the bundled version.
     /// </exception>
     public void Validate(string packageId, string assemblyPath)
     {
@@ -50,11 +53,11 @@ internal sealed class WorkloadAssemblyCompatibilityChecker(Version bundledAbstra
     internal static bool IsCompatible(Version referenced, Version bundled)
         => referenced.Major < bundled.Major || (referenced.Major == bundled.Major && referenced.Minor <= bundled.Minor);
 
-    private static Version? ReadAbstractionsReference(string packageId, string assemblyPath)
+    private Version? ReadAbstractionsReference(string packageId, string assemblyPath)
     {
         try
         {
-            using FileStream stream = File.OpenRead(assemblyPath);
+            using Stream stream = _fileSystem.GetFile(assemblyPath).OpenRead();
             using PEReader peReader = new(stream);
             if (!peReader.HasMetadata)
             {

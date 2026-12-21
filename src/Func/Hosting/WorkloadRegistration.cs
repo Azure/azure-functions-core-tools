@@ -54,16 +54,19 @@ internal static class WorkloadRegistration
     /// <param name="services">The host's service collection. Workload-contributed services are added here.</param>
     /// <param name="paths">Pre-resolved workload paths, including the workload home. Construct with the default ctor to use the env-var-aware resolver, or with an explicit home in tests.</param>
     /// <param name="interaction">Used to surface per-workload load and Configure failures as warnings.</param>
+    /// <param name="fileSystem">Used to read workload assembly metadata before loading.</param>
     /// <param name="cancellationToken">Cancellation propagated to manifest reads.</param>
     public static async Task RegisterWorkloadsAsync(
         IServiceCollection services,
         WorkloadPathsOptions paths,
         IInteractionService interaction,
+        IO.IFileSystem fileSystem,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(interaction);
+        ArgumentNullException.ThrowIfNull(fileSystem);
 
         // The activity name doubles as the metric scope: WorkloadBootMetricListener
         // translates the stop event into cli.workload.boot_duration with the
@@ -71,7 +74,7 @@ internal static class WorkloadRegistration
         using Activity? activity = CliTelemetry.Trace.StartWorkloadBootActivity();
         try
         {
-            int loadedCount = await RegisterCoreAsync(services, paths, interaction, cancellationToken);
+            int loadedCount = await RegisterCoreAsync(services, paths, interaction, fileSystem, cancellationToken);
             activity?.SetTag(TelemetryConventions.CliWorkloadCount, loadedCount);
         }
         catch (Exception ex)
@@ -85,11 +88,12 @@ internal static class WorkloadRegistration
         IServiceCollection services,
         WorkloadPathsOptions paths,
         IInteractionService interaction,
+        IO.IFileSystem fileSystem,
         CancellationToken cancellationToken)
     {
         var store = new WorkloadStore(paths);
         var runtimeIdentifierProvider = new WorkloadRuntimeIdentifierProvider();
-        var loader = new WorkloadLoader(runtimeIdentifierProvider);
+        var loader = new WorkloadLoader(runtimeIdentifierProvider, new WorkloadAssemblyCompatibilityChecker(fileSystem));
         var replacer = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths, StartupRecoveryWait, TimeSpan.FromMilliseconds(100)));
 
         await replacer.RecoverInterruptedAsync(cancellationToken);

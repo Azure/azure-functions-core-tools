@@ -505,7 +505,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
             },
             TestContext.Current.CancellationToken);
         ServiceCollection services = Services();
-        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, _interaction, TestContext.Current.CancellationToken);
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, _interaction, new Cli.IO.SystemFileSystem(), TestContext.Current.CancellationToken);
         await using var provider = services.BuildServiceProvider();
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
         var result = Result();

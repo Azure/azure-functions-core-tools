@@ -29,7 +29,7 @@ internal sealed class WorkloadLoader(
     }
 
     public WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider)
-        : this(runtimeIdentifierProvider, new WorkloadAssemblyCompatibilityChecker())
+        : this(runtimeIdentifierProvider, new WorkloadAssemblyCompatibilityChecker(new IO.SystemFileSystem()))
     {
     }
 

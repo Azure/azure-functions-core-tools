@@ -114,7 +114,7 @@ public sealed class CliHostFactoryTests : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton<InstalledProjectStackCatalog>();
 
-        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, new TestInteractionService(), token);
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, new TestInteractionService(), new Cli.IO.SystemFileSystem(), token);
 
         using var provider = services.BuildServiceProvider();
         var stacks = provider.GetServices<IProjectStack>().ToDictionary(s => s.Descriptor.Identifier);
@@ -146,7 +146,7 @@ public sealed class CliHostFactoryTests : IDisposable
             var otherProcess = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths));
             string asidePath = otherProcess.MoveAside(installPath)!;
 
-            registration = WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, token);
+            registration = WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new Cli.IO.SystemFileSystem(), token);
 
             registration.IsCompleted.Should().BeFalse("startup waits for the replacement to finish");
             Directory.Move(asidePath, installPath);
