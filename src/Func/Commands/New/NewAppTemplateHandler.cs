@@ -264,7 +264,7 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
 
         if (preflight.Status != CreationResultStatus.Success || HasExistingFileChanges(preflight))
         {
-            _workflow.Interaction.WriteError(DescribeCreationFailure(resolution, template, preflight, parameters));
+            _workflow.Interaction.WriteError(DescribeCreationFailure(resolution, template, preflight, parameters, outputPath));
             return 1;
         }
 
@@ -297,11 +297,11 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
             // Files that appeared after the dry run block creation before any project file is written.
             if (IsConflict(result))
             {
-                _workflow.Interaction.WriteError(DescribeCreationFailure(resolution, template, result, parameters));
+                _workflow.Interaction.WriteError(DescribeCreationFailure(resolution, template, result, parameters, outputPath));
                 return 1;
             }
 
-            return _workflow.ReportCreationFailed(request, resolution, DescribeCreationFailure(resolution, template, result, parameters));
+            return _workflow.ReportCreationFailed(request, resolution, DescribeCreationFailure(resolution, template, result, parameters, outputPath));
         }
 
         AllowRunScripts? allowScripts = request.NonInteractive && request.AllowScripts != AllowRunScripts.Yes
@@ -334,15 +334,20 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
         return 0;
     }
 
-    private static string DescribeCreationFailure(
-        NewAppResolution resolution, FuncTemplateInfo template, ITemplateCreationResult result, IReadOnlyDictionary<string, string> parameters)
+    private string DescribeCreationFailure(
+        NewAppResolution resolution,
+        FuncTemplateInfo template,
+        ITemplateCreationResult result,
+        IReadOnlyDictionary<string, string> parameters,
+        string outputPath)
     {
         IProjectStack stack = resolution.Stack;
         if (IsConflict(result))
         {
+            string currentDirectory = _fileSystem.CurrentDirectory.FullName;
             string files = string.Join(", ", result.CreationEffects?.FileChanges
                 .Where(change => change.ChangeKind != ChangeKind.Create)
-                .Select(change => change.TargetRelativePath) ?? []);
+                .Select(change => TemplateOutputPaths.ToDisplayPath(change.TargetRelativePath, outputPath, currentDirectory)) ?? []);
             return $"Cannot initialize the project because these files already exist: {files}. "
                 + (resolution.Mode == NewAppMode.Create
                     ? "Use --output <empty-directory> to create a fresh project."
