@@ -1,0 +1,5 @@
+param([string] $MessageItem, $TriggerMetadata)
+
+Write-Host "PowerShell Service Bus topic trigger function processed message: $($TriggerMetadata.MessageId)"
+Write-Host "Delivery count: $($TriggerMetadata.DeliveryCount)"
+Write-Host "Enqueued time: $($TriggerMetadata.EnqueuedTimeUtc)"

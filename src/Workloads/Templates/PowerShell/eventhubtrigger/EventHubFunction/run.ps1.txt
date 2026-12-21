@@ -1,0 +1,4 @@
+param($eventHubMessages, $TriggerMetadata)
+
+Write-Host "PowerShell Event Hubs trigger function received $(@($eventHubMessages).Count) event(s)"
+Write-Host "Sequence numbers: $(@($TriggerMetadata.SequenceNumberArray) -join ', ')"

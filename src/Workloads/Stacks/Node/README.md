@@ -1,56 +1,46 @@
-# Azure Functions CLI – Node workload
+# Azure Functions CLI Node.js workload
 
-This workload extends the Azure Functions CLI (`azfunc`) with Node.js project
-support (JavaScript and TypeScript): `azfunc new app --stack node` scaffolding,
-language-specific options, and (via the workload model) any future Node-only
-commands.
+This workload extends the Azure Functions CLI (`azfunc`) with JavaScript and
+TypeScript project and function templates.
 
 ## Install
 
-```bash
-azfunc workload install Azure.Functions.Cli.Workloads.Node
-# or by alias
+```shell
 azfunc workload install node
 ```
 
-## Bundled templates
+## Requirements
 
-The workload package includes JavaScript and TypeScript project templates and
-item templates for HTTP, timer, queue, blob, Event Grid, Event Grid blob, Event
-Hubs, Cosmos DB, and Service Bus queue and topic triggers under
-`content/templates`. `azfunc new app --stack node` creates a project from them,
-and `azfunc new` adds functions. HTTP triggers support function, anonymous, and
-admin authorization levels, defaulting to function; pass `--auth-level` (or
-`-a`) to `azfunc new` to choose one.
-Run `npm start` in the generated project to launch `azfunc start`.
-Project settings use Azurite for local storage so timer triggers can start locally.
-The project templates include a restore post-action that runs `npm install` in
-the generated project. It runs only under `azfunc`; `dotnet new` skips it because
-it uses the same action ID for NuGet restore.
+Use Azure Functions CLI v5. Install a
+[supported Node.js version](https://learn.microsoft.com/azure/azure-functions/functions-versions#languages)
+and npm.
 
-## Template testing
+## Usage
 
-From the repository root, run `dotnet test test/Workloads/Templates/Node.Tests`.
-The default tests require only the .NET SDK, including checks that `dotnet new`
-generates JavaScript and TypeScript projects without running the npm restore
-post-action.
+### Getting started
 
-To check that TypeScript rebuilds remove output for deleted functions, explicitly
-select the integration test:
+List the available templates, create a project, and add a function:
 
-```bash
-dotnet test test/Workloads/Templates/Node.Tests -- --explicit only --filter-trait Category=Node
+```shell
+azfunc new list
+azfunc new app --language <javascript|typescript> --output MyApp
+cd MyApp
+azfunc new httptrigger --name Hello
 ```
 
-This explicit test is tagged with the `Integration` and `Node` categories.
-Install Node.js LTS with npm from https://nodejs.org/ and ensure `node --version`
-and `npm --version` work in your terminal. The test checks both tools before
-installing dependencies or building. It requires registry access for `npm install`
-unless `NODE_TEMPLATE_TEST_NODE_MODULES` points to an existing installation of the
-generated project's dependencies. With that variable set, the test copies the
-dependencies and builds without running `npm install` or requiring registry access.
+Add `-?` to any `azfunc new` command to see its options, for example
+`azfunc new app --language javascript -?`.
 
-## Links
+### Run
 
-- [Azure Functions CLI](https://github.com/Azure/azure-functions-core-tools)
-- [Workload spec](https://github.com/Azure/azure-functions-core-tools/blob/docs/proposed/workload-spec.md)
+From the project directory, run the app:
+
+```shell
+azfunc run
+```
+
+Run `azfunc run -?` for more options.
+
+## Learn more
+
+- [Azure Functions Node.js developer guide](https://learn.microsoft.com/azure/azure-functions/functions-reference-node)

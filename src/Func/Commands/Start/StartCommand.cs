@@ -233,8 +233,59 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
         HostStartupOptions hostStartupOptions = GetHostStartupOptions(workingDirectory.Info);
         StartCommandOptions options = CreateStartOptions(parseResult, workingDirectory, mode, hostStartupOptions);
-        await using IDashboardEventSink? eventSink = CreateLogFileSink(options.LogFilePath);
+        DashboardLogFileSink? eventSink = CreateLogFileSink(options.LogFilePath);
+        int? hostExitCode = null;
+        try
+        {
+            int exitCode = await RunHostAsync(options, mode, eventSink, cancellationToken);
+            hostExitCode = exitCode;
+            if (exitCode != 0 && eventSink is not null)
+            {
+                string message = string.Create(CultureInfo.InvariantCulture, $"The host exited with code {exitCode}.");
+                await TryWriteLogFileFailureAsync(eventSink, message, cancellationToken);
+            }
 
+            return exitCode;
+        }
+        catch (Exception ex) when (hostExitCode is null && ex is not OperationCanceledException && eventSink is not null)
+        {
+            await TryWriteLogFileFailureAsync(eventSink, ex.Message, cancellationToken);
+            throw;
+        }
+        finally
+        {
+            if (eventSink is not null)
+            {
+                try
+                {
+                    await eventSink.DisposeAsync();
+                }
+                catch (IOException ex) when (hostExitCode is not 0)
+                {
+                    _interaction.WriteWarning($"Could not close the log file: {DiagnosticUrlRedactor.RedactText(ex.Message)}");
+                }
+            }
+        }
+    }
+
+    private async Task TryWriteLogFileFailureAsync(DashboardLogFileSink eventSink, string message, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await eventSink.WriteFailureAsync(message, cancellationToken);
+        }
+        catch (IOException ex)
+        {
+            _interaction.WriteWarning($"Could not write the failure to the log file: {DiagnosticUrlRedactor.RedactText(ex.Message)}");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Keep the original run failure if cancellation interrupts diagnostic output.
+        }
+    }
+
+    private async Task<int> RunHostAsync(StartCommandOptions options, OutputMode mode, IDashboardEventSink? eventSink, CancellationToken cancellationToken)
+    {
         var initializationContext = new StartInitializationContext(
             options,
             _versionProvider.Version,
@@ -348,7 +399,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         {
             // Project cleanup runs after the host outcome is known, so keep the
             // original host result primary and surface cleanup as a warning.
-            _interaction.WriteWarning($"Project cleanup failed: {ex.Message}");
+            _interaction.WriteWarning($"Project cleanup failed: {DiagnosticUrlRedactor.RedactText(ex.Message)}");
         }
     }
 
@@ -379,7 +430,12 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         string runtime = failure.GetAttribute<string>(HostLogAttributeKeys.WorkerRuntime) ?? "language";
         string message = $"The {runtime} worker failed and could not be restarted, so the host stopped.";
 
-        return failure.ExceptionDetails is { } cause ? $"{message} Cause: {cause.FormatSummary()}" : message;
+        if (failure.ExceptionDetails is { } cause)
+        {
+            message += $" Cause: {cause.FormatSummary()}";
+        }
+
+        return DiagnosticUrlRedactor.RedactText(message);
     }
 
     private HostStartupOptions GetHostStartupOptions(DirectoryInfo projectDirectory)
@@ -387,7 +443,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             ? _hostStartupOptions.CurrentValue
             : _hostStartupOptions.Get(Path.GetFullPath(projectDirectory.FullName));
 
-    private static IDashboardEventSink? CreateLogFileSink(string? path)
+    private static DashboardLogFileSink? CreateLogFileSink(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
         {

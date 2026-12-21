@@ -24,14 +24,15 @@ internal static class NewCommandBuilder
         ITemplaterFactory templaterFactory,
         IProjectStackConfiguration configuration,
         NewAppTemplateHandler appTemplateHandler,
-        IEnumerable<IProjectStack>? stacks = null)
+        IEnumerable<IProjectStack>? stacks = null,
+        IFileSystem? fileSystem = null)
     {
         TemplateCatalog catalog = new(Options.Create(new TemplateCatalogOptions()), _ => throw new InvalidOperationException());
         return new(
             interaction,
             new NewAppCommand(appTemplateHandler, stacks ?? []),
             new NewCreateCommand(interaction, projectResolver, templaterFactory, configuration, appTemplateHandler,
-                new InstalledProjectStackCatalog(stacks ?? []), new SystemFileSystem()),
+                new InstalledProjectStackCatalog(stacks ?? []), fileSystem ?? new SystemFileSystem()),
             new NewListCommand(templaterFactory, interaction),
             new NewSearchCommand(new TemplateSearch(Substitute.For<ITemplateSearchCatalog>()), interaction),
             new NewDetailsCommand(templaterFactory, interaction),

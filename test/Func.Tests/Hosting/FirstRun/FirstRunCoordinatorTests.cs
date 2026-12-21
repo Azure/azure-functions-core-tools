@@ -77,6 +77,7 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
+        await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(TestContext.Current.CancellationToken);
         await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 

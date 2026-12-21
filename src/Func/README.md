@@ -1,106 +1,54 @@
 # Azure Functions CLI
 
-Use `azfunc` to create, develop, test, run, and debug Azure Functions locally.
+The Azure Functions CLI v5 (`azfunc`) lets you create, run, and debug Azure
+Functions projects locally. The v4 command remains `func`.
+
+## Install
+
+Install the .NET tool package:
+
+```shell
+dotnet tool install --global Azure.Functions.Cli
+```
+
+## Requirements
+
+Install the .NET 11 SDK so the `dotnet` tool commands are available. The CLI
+is self-contained; a separate .NET runtime installation is not required.
+Packages are available for x64 and Arm64 on Windows, Linux, and macOS.
 
 ## Usage
 
+### Getting started
+
+Run `azfunc setup` to choose workloads interactively, or
+`azfunc setup --features dotnet` to install the .NET workload directly. Then
+list templates, create a project, and add a function:
+
+```shell
+azfunc new list
+azfunc new app --language csharp --output MyApp
+cd MyApp
+azfunc new httptrigger --name Hello
 ```
-azfunc <command> [options]
-```
 
-## Global Options
+Add `-?` to any `azfunc` command to see its options, for example
+`azfunc new app --language csharp -?`.
 
-| Option | Description |
-|--------|-------------|
-| `--verbose` | Enable verbose output. |
-| `--version` | Show version information. |
-| `-h, --help` | Show help and usage information. |
+### Run
 
-## Commands
+From the project directory, run the app:
 
-### Project Commands
-
-| Command | Description |
-|---------|-------------|
-| `new app` | Create, adopt, or repair an Azure Functions project. |
-| `new <template>` | Create a project or add a function from a template. |
-| `run` | Launch the Azure Functions host runtime (alias: `start`). |
-| `setup` | Prepare local CLI dependencies (host, worker, stack, templates, extension bundle). |
-| `update` | Update the Azure Functions CLI. |
-| `version` | Display the current CLI version. |
-
-### Template Management
-
-| Command | Description |
-|---------|-------------|
-| `new list` | List installed templates. |
-| `new search` | Search templates in the template index. |
-| `new details` | Show template details, including the package that provides it. |
-| `new install` | Install a template package. |
-| `new uninstall` | Uninstall a managed template package. |
-| `new update` | Update managed template packages. |
-
-### Workload Management
-
-| Command | Description |
-|---------|-------------|
-| `workload install` | Install a workload. |
-| `workload uninstall` | Uninstall a workload. |
-| `workload update` | Update an installed workload in place. |
-| `workload list` | List installed workloads. |
-| `workload search` | Search the workload catalog. |
-| `workload prune` | Remove inactive side-by-side workload installs. |
-
-### Profile Management
-
-| Command | Description |
-|---------|-------------|
-| `profile list` | List available Azure Functions profiles. |
-| `profile show` | Show details for an Azure Functions profile. |
-| `profile set` | Set the default profile for a Functions project. |
-
-## Examples
-
-```bash
-# Initialize a new project
-azfunc new app --language csharp
-
-# Create a new function
-azfunc new httptrigger --name MyFunction
-
-# Run the Functions host
+```shell
 azfunc run
-
-# Install a workload
-azfunc workload install dotnet
-
-# List installed workloads
-azfunc workload list
-
-# Set up all dependencies for the current project
-azfunc setup
 ```
 
-### Offline project preparation
+Run `azfunc run -?` for more options.
 
-`azfunc run --offline` (also available as `azfunc start --offline`) uses installed
-workloads and prevents CLI-managed dependency downloads during preparation.
-.NET builds use existing restore assets, Go uses local modules and toolchains,
-and Maven runs offline. A Maven wrapper is not run offline because it can
-download Maven; build first and use `--no-build`. Node.js requires
-`node_modules` to exist. Python projects with `requirements.txt` currently
-cannot synchronize dependencies offline and must be run without `--offline`.
+The CLI collects anonymous usage data to help improve the product. Set
+`FUNC_CLI_TELEMETRY_OPTOUT=1` to opt out.
 
-Offline mode does not sandbox project-controlled build scripts, MSBuild targets
-or Maven plugins. Such code can still access the network. `--no-build` skips
-optional builds, not dependency installation, and combines independently with
-workload-specific preparation options.
-
-## Additional documentation
+## Learn more
 
 - [Azure Functions documentation](https://learn.microsoft.com/azure/azure-functions)
-- [Azure Functions CLI on GitHub](https://github.com/Azure/azure-functions-core-tools)
-
-## Feedback & contributing
-
-https://github.com/Azure/azure-functions-core-tools
+- [Azure Functions CLI repository](https://github.com/Azure/azure-functions-core-tools)

@@ -32,9 +32,59 @@ namespace Azure.Functions.Cli;
 internal static class Parser
 {
     /// <summary>
+    /// Returns whether a parse of the built-in command tree needs installed workloads loaded.
+    /// </summary>
+    /// <remarks>
+    /// Without workloads, a workload command parses as an unmatched token or as a built-in command after one, so any
+    /// unmatched token or parse error requires activation and a reparse with the complete tree.
+    /// </remarks>
+    internal static WorkloadRequirement GetWorkloadRequirement(ParseResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (result.Errors.Count > 0 || result.UnmatchedTokens.Count > 0)
+        {
+            return WorkloadRequirement.Required;
+        }
+
+        return result.CommandResult.Command switch
+        {
+            FuncCliCommand command => command.GetWorkloadRequirement(result),
+            FuncRootCommand when result.Action is VersionOptionAction => WorkloadRequirement.None,
+            FuncRootCommand => WorkloadRequirement.IfInstalled,
+            _ => WorkloadRequirement.Required,
+        };
+    }
+
+    /// <summary>
+    /// Creates a parser configuration that reuses each response file's expansion, so every parse in one invocation
+    /// sees the same tokens even if the file changes in between.
+    /// </summary>
+    internal static ParserConfiguration CreateInvocationConfiguration()
+    {
+        ParserConfiguration configuration = new() { EnablePosixBundling = false };
+        TryReplaceToken replaceToken = configuration.ResponseFileTokenReplacer!;
+        var replacements = new Dictionary<string, (bool Success, IReadOnlyList<string>? Tokens, string? Error)>(StringComparer.Ordinal);
+
+        configuration.ResponseFileTokenReplacer = (string token, out IReadOnlyList<string>? tokens, out string? error) =>
+        {
+            if (!replacements.TryGetValue(token, out (bool Success, IReadOnlyList<string>? Tokens, string? Error) replacement))
+            {
+                bool success = replaceToken(token, out tokens, out error);
+                replacements.Add(token, (success, tokens, error));
+                return success;
+            }
+
+            (bool replaced, tokens, error) = replacement;
+            return replaced;
+        };
+
+        return configuration;
+    }
+
+    /// <summary>
     /// Parses CLI arguments and validates command-specific parse details.
     /// </summary>
-    public static ParseResult Parse(RootCommand rootCommand, string[] arguments)
+    public static ParseResult Parse(RootCommand rootCommand, string[] arguments, ParserConfiguration? configuration = null)
     {
         ArgumentNullException.ThrowIfNull(rootCommand);
         ArgumentNullException.ThrowIfNull(arguments);
@@ -42,7 +92,7 @@ internal static class Parser
         // Preserve inline values before System.CommandLine splits them.
         List<string> originalTokens = [.. arguments];
         // TODO: Validate inline Boolean options originating in response files.
-        ParserConfiguration configuration = new() { EnablePosixBundling = false };
+        configuration ??= new() { EnablePosixBundling = false };
 
         ParseResult result = rootCommand.Parse(arguments, configuration);
         result = ReparseNewTemplateRoute(rootCommand, result, originalTokens, configuration);

@@ -163,14 +163,42 @@ the catalog has one, the CLI prints a hint naming the available version.
 
 ```
 azfunc workload uninstall <package> [--version|-v <v>] [--all-versions|-a] [--exact|-e]
+azfunc workload uninstall --all [--yes]
 ```
 
 Removes an installed workload. By default removes only the active version.
 
+`--all` permanently removes every registered workload version and retries
+payload cleanup left by an earlier bulk uninstall. It cannot be combined with
+a package id or any single-workload option. Close other CLI sessions and
+processes using workload files before purging, including older CLI versions.
+When there is work, the CLI asks for confirmation before taking any workload
+lock, then removes whatever is installed once admitted; pass `--yes` when input
+is unavailable. With nothing to uninstall, it succeeds without prompting or
+creating workload lock files.
+
+The CLI reports removals per package version and continues after an individual
+filesystem failure. If it cannot inventory a package's recorded purge files,
+it leaves that package untouched and continues with the other packages.
+If multiple registry rows refer to the same physical version, it reports the
+conflict and skips that version. If the registry update fails after a payload
+was retired, the CLI attempts to restore the original path. If interrupted
+before the update commits, the next workload-activating invocation restores
+the still-registered payload before loading it.
+Successful removal includes any obsolete payload still recorded by an
+interrupted replacement for that version. If anything could not be removed,
+it exits nonzero. Fix the reported error and rerun the same bulk command to
+finish cleanup.
+
+Commands that load workloads hold a shared lease on `workloads.json.usage`
+while they run, so bulk uninstall cannot remove payloads in use. A workload
+home that cannot be written and has no lease file, such as a read-only image
+created by an older CLI, still runs those commands without a lease.
+
 ##### Arguments
 
 - `<package>`
-  - Required. The workload to remove. Resolved using the same alias
+  - Required unless `--all` is specified. The workload to remove. Resolved using the same alias
     rules as `install` (see §6.1).
 
 ##### Options
@@ -636,8 +664,16 @@ install` / `uninstall`.
    `--version`.
 1. **Existence check.** If any other version of `packageId` is already
    installed (registry contains at least one row for that `packageId`)
-   and `--force|-f` was not passed, reject requests for older versions
-   with version-specific uninstall guidance. For other requests, prompt:
+   and `--force|-f` was not passed, resolve an explicitly requested older
+   version against the selected catalog source before recommending
+   uninstall. Also resolve an unmatched pinned alias if any installed
+   version is newer than the request, and check the resolved package for
+   newer installed versions. Before recommending uninstall, inspect the
+   resolved package and verify that a RID pointer has an implementation
+   for the current platform on the same source. Report a missing version
+   or implementation without uninstall guidance. If an alias resolves to
+   a different package without a newer installed version, continue
+   installing that package. For other requests, prompt:
    `'<packageId>' is already installed at <listed versions>. Install
    <new version> side-by-side? [y/N]:` Default: no.
    - **No** (or non-interactive context, e.g. no TTY) → exit non-zero
@@ -645,8 +681,8 @@ install` / `uninstall`.
      existing version, or pass --force to install side-by-side.`
    - **Yes** or `--force` → continue.
 
-   This check runs **before** download to avoid wasted network round-
-   trips on a likely-cancelled install.
+   This check runs before deployment. The downgrade check downloads the
+   requested package for inspection but does not deploy it.
 2. Resolve `<package>` to a package via the catalog (NuGet by default),
    filtered to packages declaring the `FuncCliWorkload` package type:
    - **Alias path** (default): the resolver queries the catalog for

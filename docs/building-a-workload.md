@@ -107,9 +107,11 @@ The SDK projects this declaration into NuGet (`stack:<id>`, `alias:<id>`, `worke
 
 When several packages declare the same alias or stack ID, the CLI prefers packages in the reserved `Azure.Functions.Cli.Workloads.` namespace and reports ambiguity only if that still leaves more than one. Install a specific package by ID with `--exact`.
 
-Search uses the `FuncCliWorkload` package type, not the optional `func-workload` tag. For searches over 1,000 results, the feed needs to confirm the package type in its results. Otherwise the CLI reports an error rather than scanning the whole feed or returning a partial inventory. Narrow the search or install a known package ID with `--exact`.
+Search uses the `FuncCliWorkload` package type, not the optional `func-workload` tag. On sources without server-side package-type filtering, such as Azure Artifacts, the CLI reads package manifests to verify the type without downloading package archives. Ordinary dependencies and RID-specific implementation packages are excluded. For searches over 1,000 results, the feed needs to confirm the package type in its results; otherwise, the CLI reports an error rather than scanning the whole feed or returning a partial inventory. Narrow the search or install a known package ID with `--exact`.
 
 Search reads metadata for the exact version and source. Installation captures the actual package manifest in that version's registry entry. Help and project commands use the installed descriptor without querying the feed. A preview can change its title while an installed stable version continues to show its own title.
+
+Before reading the workload manifest, installation checks the `.nuspec` package type version for `FuncCliWorkload` and `FuncCliWorkloadRidPackage`. This contract version is separate from the package release version. The CLI compares only the major and minor components, accepts `0.0` through `1.0` inclusive, and treats an omitted version as `0.0`.
 
 ### Runtime-specific workload packages
 

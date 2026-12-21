@@ -13,20 +13,18 @@ namespace Azure.Functions.Cli.Tests.Hosting.Dashboard;
 public class DashboardFailureTests
 {
     [Fact]
-    public async Task StartupFailure_StillStopsHostAndDisposesEveryOwner()
+    public async Task StartupFailure_StillStopsHostAndDisposesRenderer()
     {
         InvalidOperationException failure = new("terminal acquisition failed");
         LifetimeRenderer renderer = new() { StartFailure = failure };
         LifecycleStream source = new();
-        RecordingSink sink = new();
-        DashboardPipeline pipeline = new(new DashboardState(), source, renderer, sink);
+        DashboardPipeline pipeline = new(new DashboardState(), source, renderer);
 
         Exception? result = await Record.ExceptionAsync(() => pipeline.RunAsync(CancellationToken.None));
 
         result.Should().BeSameAs(failure);
         source.Shutdown.Should().BeTrue();
         renderer.Disposed.Should().BeTrue();
-        sink.Disposed.Should().BeTrue();
     }
 
     [Fact]
@@ -49,20 +47,18 @@ public class DashboardFailureTests
     }
 
     [Fact]
-    public async Task SummaryFailure_DoesNotSkipRendererOrSinkDisposal()
+    public async Task SummaryFailure_DoesNotSkipRendererDisposal()
     {
         IOException failure = new("summary failed");
         LifetimeRenderer renderer = new() { SummaryFailure = failure };
         InMemoryHostEventStream source = new();
         source.Complete();
-        RecordingSink sink = new();
-        DashboardPipeline pipeline = new(new DashboardState(), source, renderer, sink);
+        DashboardPipeline pipeline = new(new DashboardState(), source, renderer);
 
         Exception? result = await Record.ExceptionAsync(() => pipeline.RunAsync(CancellationToken.None));
 
         result.Should().BeSameAs(failure);
         renderer.Disposed.Should().BeTrue();
-        sink.Disposed.Should().BeTrue();
     }
 
     [Fact]
@@ -128,17 +124,5 @@ public class DashboardFailureTests
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    private sealed class RecordingSink : IDashboardEventSink
-    {
-        public bool Disposed { get; private set; }
-        public Task OnEventAsync(HostLogEntry entry, IReadOnlyList<DashboardEvent> events, CancellationToken cancellationToken)
-            => Task.CompletedTask;
-        public ValueTask DisposeAsync()
-        {
-            Disposed = true;
-            return ValueTask.CompletedTask;
-        }
     }
 }

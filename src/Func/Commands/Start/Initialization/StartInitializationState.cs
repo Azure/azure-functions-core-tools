@@ -34,6 +34,8 @@ internal sealed class StartInitializationState
 
     public FunctionsProjectHostRunContext? HostRunContext { get; set; }
 
+    public string? HostSecretsPath { get; set; }
+
     public string? BundleVersion { get; set; }
 
     public string? BundleDownloadPath { get; set; }

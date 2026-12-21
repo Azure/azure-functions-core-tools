@@ -5,6 +5,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.Events;
 
 namespace Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
@@ -100,7 +101,7 @@ internal sealed class JsonStartInitializationRenderer : IStartInitializationRend
                     writer.WriteString("step", failed.StepId);
                     if (!string.IsNullOrWhiteSpace(failed.Message))
                     {
-                        writer.WriteString("message", failed.Message);
+                        writer.WriteString("message", DiagnosticUrlRedactor.RedactText(failed.Message));
                     }
                 });
                 break;

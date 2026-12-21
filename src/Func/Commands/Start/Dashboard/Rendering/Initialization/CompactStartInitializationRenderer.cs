@@ -208,7 +208,7 @@ internal sealed class CompactStartInitializationRenderer(
         }
 
         step.Failed = true;
-        step.Result = failed.Message;
+        step.Result = failed.Message is null ? null : DiagnosticUrlRedactor.RedactText(failed.Message);
         _hasFailure = true;
         if (ReferenceEquals(_activeStep, step))
         {
