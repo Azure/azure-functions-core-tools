@@ -28,6 +28,22 @@ public sealed class StackWorkload(StackDescriptor descriptor) : Workloads.Worklo
     public override void Configure(FunctionsCliBuilder builder) => builder.Services.AddSingleton<IProjectStack>(_stack);
 }
 
+public sealed class ThrowingStartOptionsWorkload(StackDescriptor descriptor) : Workloads.Workload, IStartHostOptionContributor
+{
+    public IProjectStack Stack { get; } = new FixtureStack(descriptor);
+
+    public IReadOnlyList<FuncCommandOption> Options => [];
+
+    public override void Configure(FunctionsCliBuilder builder)
+    {
+        builder.Services.AddSingleton(Stack);
+        builder.Services.AddSingleton<IStartHostOptionContributor>(this);
+    }
+
+    public StartHostConfiguration Configure(IFuncCommandOptionValues options)
+        => throw new InvalidOperationException("Fixture configuration failed.", new ArgumentException("FixtureInnerDetail"));
+}
+
 public sealed class FixedStackWorkload : Workloads.Workload
 {
     public override void Configure(FunctionsCliBuilder builder) => builder.Services.AddSingleton<IProjectStack, FixedStack>();

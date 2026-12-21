@@ -131,7 +131,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
     private readonly CompactDashboardShortcutLabels _shortcutLabels;
     private readonly StartDashboardEventStreamFactory _eventStreamFactory;
     private readonly IOptionsMonitor<HostStartupOptions> _hostStartupOptions;
-    private readonly IReadOnlyList<StartOptionBinding> _startOptionBindings;
+    private IReadOnlyList<StartOptionBinding> _startOptionBindings = [];
     private readonly ITerminalSessionFactory? _terminalFactory;
     private readonly IClipboardWriter? _clipboard;
     private readonly ConsoleInterruptCoordinator? _interrupts;
@@ -144,7 +144,6 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         IOptionsMonitor<HostStartupOptions> hostStartupOptions,
         CompactDashboardShortcutLabels shortcutLabels,
         IPlatform platform,
-        IEnumerable<IStartHostOptionContributor>? startOptionContributors = null,
         StartDashboardEventStreamFactory? eventStreamFactory = null,
         ITerminalSessionFactory? terminalFactory = null,
         IClipboardWriter? clipboard = null,
@@ -194,10 +193,13 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         Options.Add(DemoFunctionsOption);
         Options.Add(NoAzuriteOption);
         Options.Add(PauseOnErrorOption);
+    }
 
+    internal void BindStackOptions(IEnumerable<IStartHostOptionContributor> contributors)
+    {
         // Contributors can reuse built-in options; those must remain in the general help section.
-        Option[] builtInOptions = [.. Options];
-        _startOptionBindings = StartOptionBinding.Bind(this, startOptionContributors ?? []);
+        IReadOnlyList<Option> builtInOptions = GetReservedOptions([]);
+        _startOptionBindings = StartOptionBinding.Bind(this, builtInOptions, contributors);
         foreach (Option option in _startOptionBindings.SelectMany(binding => binding.Options).Except(builtInOptions))
         {
             Options.Add(option);
@@ -442,9 +444,10 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or GracefulException)
             {
-                var error = ex as GracefulException;
+                var graceful = ex as GracefulException;
+                string? verboseMessage = graceful is null && IsVerbose(parseResult) ? ex.ToString() : graceful?.VerboseMessage;
                 throw new GracefulException($"Stack '{binding.Descriptor.Identifier}' could not configure its run options: {ex.Message}",
-                    ex, isUserError: error?.IsUserError == true, verboseMessage: error?.VerboseMessage);
+                    ex, isUserError: graceful?.IsUserError == true, verboseMessage: verboseMessage);
             }
 
             configurations.Add(binding.Stack, configuration);

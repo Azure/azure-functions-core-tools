@@ -331,22 +331,4 @@ internal abstract class TemplateCommand : FuncCliCommand
         option.AcceptOnlyFromAmong("yes", "no", "prompt");
         return option;
     }
-
-    /// <summary>
-    /// Returns the options a template may not redefine: this command's options, excluding
-    /// <paramref name="templateOwnedOptions"/>, and recursive options inherited from parent commands.
-    /// </summary>
-    protected IReadOnlyList<Option> GetReservedOptions(IReadOnlyCollection<Option> templateOwnedOptions)
-    {
-        ArgumentNullException.ThrowIfNull(templateOwnedOptions);
-
-        List<Option> options = [.. Options.Where(option => !templateOwnedOptions.Contains(option))];
-        for (Command? parent = Parents.OfType<Command>().FirstOrDefault(); parent is not null;
-            parent = parent.Parents.OfType<Command>().FirstOrDefault())
-        {
-            options.AddRange(parent.Options.Where(option => option.Recursive));
-        }
-
-        return options;
-    }
 }

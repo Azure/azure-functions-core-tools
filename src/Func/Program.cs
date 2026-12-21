@@ -140,7 +140,7 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
             && rootCommand is not null
             && commandParseResult?.GetValue(rootCommand.VerboseOption) is true)
         {
-            interaction.WriteHint(ex.VerboseMessage);
+            interaction.WriteError(ex.VerboseMessage);
         }
 
         exitCode = 1;

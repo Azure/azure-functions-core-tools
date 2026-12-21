@@ -35,8 +35,6 @@ public abstract class FuncCommandOption
     public abstract Type ValueType { get; }
 
     internal abstract bool DeclaresDefault { get; }
-
-    internal abstract bool HasSameDefaultAs(FuncCommandOption other);
 }
 
 /// <summary>
@@ -58,7 +56,10 @@ public sealed class FuncCommandOption<T> : FuncCommandOption
         DefaultValue = default!;
     }
 
-    /// <summary>Declares an option with an explicit default value.</summary>
+    /// <summary>
+    /// Declares a workload command option with an explicit default value.
+    /// Run option contributors must use the overload without a default.
+    /// </summary>
     public FuncCommandOption(string name, string? shortName, string description, T defaultValue)
         : base(name, shortName, description)
     {
@@ -81,9 +82,4 @@ public sealed class FuncCommandOption<T> : FuncCommandOption
     public override Type ValueType => typeof(T);
 
     internal override bool DeclaresDefault => HasDefaultValue;
-
-    internal override bool HasSameDefaultAs(FuncCommandOption other) =>
-        other is FuncCommandOption<T> typed
-        && HasDefaultValue == typed.HasDefaultValue
-        && (!HasDefaultValue || EqualityComparer<T>.Default.Equals(DefaultValue, typed.DefaultValue));
 }

@@ -21,8 +21,9 @@ public interface IStartHostOptionContributor
     /// per command tree; reuse the same descriptor instances in <see cref="Configure"/>.
     /// </summary>
     /// <remarks>
-    /// Shared options must agree on type, short name and default. To read a built-in option,
-    /// declare its primary name and type without specifying a default or adding an alias.
+    /// Declare options without defaults and apply stack-specific defaults in <see cref="Configure"/>.
+    /// Shared options must agree on type and short name. To read a built-in <c>run</c> option,
+    /// declare its primary name and type without adding an alias. Global option names and aliases are reserved.
     /// </remarks>
     public IReadOnlyList<FuncCommandOption> Options { get; }
 

@@ -309,9 +309,10 @@ The abstractions library exposes the surface workload authors program against:
 | `IStartHostOptionContributor` | Declares `run`/`start` options and translates their values into a `StartHostConfiguration` for its stack. |
 
 `ExternalCommand` and `StartCommand` use the same option adapter. External commands
-reject duplicate tokens. For `run`, the host validates declarations before adding
-options to the tree, then maps each contributor's own descriptors to the shared
-parser symbols. Conflicts affect `run` and `start`, not unrelated commands.
+reject duplicate tokens. The parser attaches `run` to the root before binding
+stack options so the CLI can reserve inherited option names and aliases.
+It then maps each contributor's descriptors to shared parser symbols.
+Conflicts affect `run` and `start`, not unrelated commands.
 See [reading workload-specific options](building-a-workload.md#reading-workload-specific-options).
 
 `WorkloadInfo` (the render-ready manifest entry consumed by `azfunc workload list`) is a CLI-internal type — workload authors don't see it.
@@ -363,12 +364,11 @@ The CLI uses `GracefulException` (defined in `Abstractions`) for all user-facing
 
 ```csharp
 throw new GracefulException(
-    "Failed to create project.",           // Main message (always shown)
-    "Check that dotnet SDK is installed."  // Verbose detail (shown in grey)
-);
+    "Failed to create project.",
+    verboseMessage: "Check that the .NET SDK is installed.");
 ```
 
-- `GracefulException` → exit code 1 (the message, plus verbose detail if present, is printed to stderr)
+- `GracefulException` → exit code 1. The message goes to stderr. With `--verbose`, any additional detail also goes to stderr.
 - Unhandled exceptions → "An unexpected error occurred", exit code 1
 - `Ctrl+C` / `SIGTERM` → exit code 130
 

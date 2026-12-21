@@ -660,21 +660,36 @@ internal sealed class NodeStartOptions(NodeProjectStack stack) : IStartHostOptio
 and rebuild. Declare a `FuncCommandOption<T>` once and pass that exact instance
 to `GetValue`, even for shared options. A new descriptor with the same name is
 not a valid key. The reader is valid only during `Configure`; it cannot read
-positional arguments or undeclared options. Descriptors support one short name
-and an optional constant default, not custom parsers, validators, or completions.
+positional arguments or undeclared options. Descriptors support one short name,
+not custom parsers, validators, or completions.
 
-Stacks can share a name when the type, short name, and default agree, including
-whether a default was declared. Conflicts are errors regardless of registration
-order. To reuse a built-in, declare its primary name and type without a default
-or a new alias. For example, `new FuncCommandOption<int?>("--port", null, "Port")`
-reads `null` when omitted, before the CLI applies settings. Built-in and shared
-options appear once in general help. Other options appear in declaration order
+Declare `run` options without an explicit default, even when only one stack
+uses the option. Apply stack-specific defaults in `Configure`. For example,
+declare `new FuncCommandOption<int?>("--limit", "-l", "Limit")` and use
+`options.GetValue(_limit) ?? 12` to preserve an explicit `--limit 0`.
+Options on a workload's own `FuncCommand` can still declare defaults.
+
+Stacks can share a name when the type and short name agree. Conflicts are errors
+regardless of registration order. Contributors cannot use inherited global option
+names or aliases such as `--verbose`, `--help`, or `-h`, even with the same type.
+
+To reuse a built-in `run` option, declare its primary name and type without a
+new alias. For example, `new FuncCommandOption<int?>("--port", null, "Port")`
+reads `null` when omitted, before the CLI applies settings. A contributor reading
+`--functions` as `string[]?` receives `null` when the option is omitted and an
+empty array when `--functions` is supplied without any names.
+
+Built-in and shared options appear once in general help. Other options appear in declaration order
 under `Stack.Descriptor.DisplayName`, with stack headings sorted in ordinal,
 case-insensitive alphabetical order.
 
 The CLI calls `Configure` before resolving the project. It copies only the matching
 stack's `StartHostConfiguration.Items` to `FunctionsProjectHostRunContext.Items`
 for `PrepareForHostRunAsync`; it does not add them to the host or worker environment.
+
+For `ArgumentException` or `InvalidOperationException` from `Configure`, the CLI
+writes the stack ID and error message to stderr, adding the full exception there only with `--verbose`.
+For `GracefulException`, it uses only the verbose detail supplied by the workload.
 
 Project factories receive `ProjectCreationContext.WorkingDirectory` as an `IDirectory`; return that entry from `FunctionsProject.WorkingDirectory`. If preparation changes `FunctionsProjectHostRunContext.StartupDirectory` (for example, to a build output directory), resolve that entry through the project's filesystem. Workloads that used `WorkingDirectory.Info` or `DirectoryInfo` in these contracts must update their implementations and rebuild.
 

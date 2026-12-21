@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -174,6 +175,11 @@ internal static class Parser
             }
 
             rootCommand.Subcommands.Add(command);
+            if (command is StartCommand start)
+            {
+                // Recursive options are visible only after the command has a parent.
+                start.BindStackOptions(services.GetServices<IStartHostOptionContributor>());
+            }
         }
 
         // Second pass: workload-contributed commands. A command that

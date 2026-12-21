@@ -32,7 +32,8 @@ internal sealed class CommandOptionAdapter(ParseResult parseResult, IReadOnlyDic
             throw new ArgumentException($"Option '{option.Name}' was not declared. Pass the same FuncCommandOption instance exposed through Options.", nameof(option));
         }
 
-        return _parseResult.GetValue((Option<T>)symbol);
+        // ParseResult.GetValue replaces missing collections and null collection defaults with empty collections.
+        return _parseResult.GetResult(symbol) is { } result ? result.GetValueOrDefault<T>() : default;
     }
 
     private static Option<T> CreateTypedOption<T>(FuncCommandOption<T> descriptor)

@@ -32,9 +32,10 @@ internal sealed class StartOptionBinding
         _contributor.Configure(new CommandOptionAdapter(result, _symbols))
         ?? throw new InvalidOperationException("The option contributor returned a null configuration.");
 
-    public static IReadOnlyList<StartOptionBinding> Bind(Command command, IEnumerable<IStartHostOptionContributor> contributors)
+    public static IReadOnlyList<StartOptionBinding> Bind(Command command, IReadOnlyList<Option> builtInOptions, IEnumerable<IStartHostOptionContributor> contributors)
     {
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(builtInOptions);
         ArgumentNullException.ThrowIfNull(contributors);
 
         List<Candidate> candidates = ReadCandidates(command, contributors);
@@ -43,8 +44,8 @@ internal sealed class StartOptionBinding
             return [];
         }
 
-        var symbols = command.Options.ToDictionary(option => option.Name, StringComparer.Ordinal);
-        foreach (Option builtIn in command.Options)
+        var symbols = builtInOptions.ToDictionary(option => option.Name, StringComparer.Ordinal);
+        foreach (Option builtIn in builtInOptions)
         {
             foreach (string alias in builtIn.Aliases)
             {
@@ -71,7 +72,7 @@ internal sealed class StartOptionBinding
                 continue;
             }
 
-            // Only an accepted contributor may supply a shared option's help text and default.
+            // Only an accepted contributor may supply a shared option's help text.
             bindings.Add(binding);
             foreach (Option symbol in binding.Options)
             {
@@ -106,6 +107,12 @@ internal sealed class StartOptionBinding
             if (options.Any(option => option is null))
             {
                 ReportError(command, $"Stack '{descriptor.Identifier}' declared a null run option.");
+                continue;
+            }
+
+            if (options.FirstOrDefault(option => option.DeclaresDefault) is { } optionWithDefault)
+            {
+                ReportError(command, $"Stack '{descriptor.Identifier}' cannot declare a default for run option '{optionWithDefault.Name}'. Apply the default in Configure instead.");
                 continue;
             }
 
@@ -167,19 +174,25 @@ internal sealed class StartOptionBinding
 
     private static void ValidateBuiltIn(Command command, IGrouping<string, Claim> claims, Option builtIn, HashSet<StackDescriptor> rejected)
     {
+        bool inherited = !command.Options.Contains(builtIn);
         foreach (Claim claim in claims)
         {
             FuncCommandOption option = claim.Option;
-            if (option.Name != builtIn.Name)
+            if (inherited)
+            {
+                rejected.Add(claim.Owner);
+                ReportError(command, $"Stack '{claim.Owner.Identifier}' cannot use '{claims.Key}' as a run option name or alias. It is reserved by the CLI.");
+            }
+            else if (option.Name != builtIn.Name)
             {
                 rejected.Add(claim.Owner);
                 ReportError(command, $"Stack '{claim.Owner.Identifier}' cannot use '{claims.Key}' for '{option.Name}': it belongs to built-in option '{builtIn.Name}'.");
             }
-            else if (claims.Key == option.Name && (builtIn.ValueType != option.ValueType || option.DeclaresDefault
+            else if (claims.Key == option.Name && (builtIn.ValueType != option.ValueType
                 || (option.ShortName is not null && !builtIn.Aliases.Contains(option.ShortName))))
             {
                 rejected.Add(claim.Owner);
-                ReportError(command, $"Stack '{claim.Owner.Identifier}' must reuse built-in option '{builtIn.Name}' with the same value type and no new aliases or default.");
+                ReportError(command, $"Stack '{claim.Owner.Identifier}' must reuse built-in option '{builtIn.Name}' with the same value type and no new aliases.");
             }
         }
     }
@@ -217,12 +230,7 @@ internal sealed class StartOptionBinding
             return "value types";
         }
 
-        if (first.Option.ShortName != other.Option.ShortName)
-        {
-            return "aliases";
-        }
-
-        return first.Option.HasSameDefaultAs(other.Option) ? null : "defaults";
+        return first.Option.ShortName != other.Option.ShortName ? "aliases" : null;
     }
 
     private static void ReportError(Command command, string message) => command.Validators.Add(result => result.AddError(message));

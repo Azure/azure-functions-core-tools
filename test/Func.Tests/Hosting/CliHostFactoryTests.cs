@@ -25,11 +25,12 @@ namespace Azure.Functions.Cli.Tests.Hosting;
 /// loader expects is
 /// <c>&lt;Home&gt;/workloads.json</c> + <c>&lt;Home&gt;/workloads/&lt;pkg&gt;/&lt;ver&gt;/tools/any/&lt;asm&gt;.dll</c>.
 /// </summary>
-public sealed class CliHostFactoryTests : IDisposable
+public sealed class CliHostFactoryTests(ITestOutputHelper output) : IDisposable
 {
     private const string FixtureAssembly = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.dll";
     private const string CommandWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.StubWorkload";
     private const string StackWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.StackWorkload";
+    private const string ThrowingStartOptionsWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.ThrowingStartOptionsWorkload";
     private const string ThrowingWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.ThrowingWorkload";
 
     private readonly string _home = Path.Combine(Path.GetTempPath(), "func-cli-tests", Guid.NewGuid().ToString("N"));
@@ -437,6 +438,27 @@ public sealed class CliHostFactoryTests : IDisposable
 
         // Built-ins must still be there: a single misbehaving workload cannot brick the CLI.
         rootCommand.Subcommands.Should().Contain(c => string.Equals(c.Name, "version", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
+    [InlineData(false, "run", "--format=json")]
+    [InlineData(true, "run", "--format=json", "--verbose")]
+    [InlineData(true, "--verbose", "start", "--format", "plain")]
+    public async Task Program_FailingStartContributor_WritesDetailsOnlyToVerboseStderr(bool verbose, params string[] args)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync("withcommand.fixture", ThrowingStartOptionsWorkloadType, new("comet", "native", "Comet"), token);
+        var paths = new Cli.Configuration.CliConfigurationPathsOptions(_home);
+        await File.WriteAllTextAsync(paths.VersionCachePath, "0.0.0", token);
+        var project = Directory.CreateDirectory(Path.Combine(_home, "project"));
+
+        var result = await new CliProcessTestRunner(output).RunAsync(_home, paths.Home, _home, project.FullName, [.. args, "--offline"], token);
+
+        result.ExitCode.Should().Be(1);
+        result.StandardOutput.Should().BeEmpty();
+        result.StandardError.Should().Contain("comet").And.Contain("Fixture configuration");
+        result.StandardError.Contains("FixtureInnerDetail", StringComparison.Ordinal).Should().Be(verbose);
     }
 
     [Fact]
