@@ -7,21 +7,10 @@
     <PublishDir Condition="'$(AllRuntimesPublishRoot)' != '' AND '$(RuntimeIdentifier)' != ''">$([MSBuild]::EnsureTrailingSlash('$(AllRuntimesPublishRoot)'))$(RuntimeIdentifier)/</PublishDir>
   </PropertyGroup>
 
-  <!--
-    AllRuntimesPublishRids optionally limits PublishAllRids to a semicolon-separated subset of RuntimeIdentifiers,
-    so CI can split or reduce publishing without changing the restored runtime set. Escape the separator as %3B
-    on the command line.
-  -->
   <Target Name="PublishAllRids" Condition="'$(IsPublishable)' == 'true'">
-    <PropertyGroup>
-      <_AllRuntimesPublishRids>$(RuntimeIdentifiers)</_AllRuntimesPublishRids>
-      <_AllRuntimesPublishRids Condition="'$(AllRuntimesPublishRids)' != ''">$([MSBuild]::Unescape('$(AllRuntimesPublishRids)'))</_AllRuntimesPublishRids>
-    </PropertyGroup>
-
     <ItemGroup>
-      <!-- Transform the selected runtime identifiers to items -->
-      <RuntimeIdentifierForPublish Include="$(_AllRuntimesPublishRids)" />
-      <_UnsupportedRuntimeIdentifierForPublish Include="@(RuntimeIdentifierForPublish)" Exclude="$(RuntimeIdentifiers)" />
+      <!-- Transform RuntimeIdentifiers property to item -->
+      <RuntimeIdentifierForPublish Include="$(RuntimeIdentifiers)" />
 
       <!-- Transform RuntimeIdentifierForPublish items to project items to pass to MSBuild task -->
       <ProjectToPublish Include="@(RuntimeIdentifierForPublish->'$(MSBuildProjectFullPath)')">
@@ -29,15 +18,10 @@
       </ProjectToPublish>
     </ItemGroup>
 
-    <Error Condition="'$(AllRuntimesPublishRids)' != '' AND '@(RuntimeIdentifierForPublish)' == ''"
-           Text="AllRuntimesPublishRids '$(AllRuntimesPublishRids)' does not select any runtime identifiers." />
-    <Error Condition="'@(_UnsupportedRuntimeIdentifierForPublish)' != ''"
-           Text="AllRuntimesPublishRids contains runtime identifiers that '$(MSBuildProjectName)' does not support: @(_UnsupportedRuntimeIdentifierForPublish). Supported runtime identifiers: $(RuntimeIdentifiers)." />
-
     <PropertyGroup>
       <_PublishRidsInParallel>true</_PublishRidsInParallel>
       <!-- Avoid running multiple memory-intensive ReadyToRun compilations on one CI agent. -->
-      <_PublishRidsInParallel Condition="'$(CI)' == 'true'">false</_PublishRidsInParallel>
+      <_PublishRidsInParallel Condition="'$(CI)' == 'true' AND '$(PublishReadyToRun)' == 'true'">false</_PublishRidsInParallel>
     </PropertyGroup>
 
     <MSBuild Projects="@(ProjectToPublish)" Targets="Publish" BuildInParallel="$(_PublishRidsInParallel)" />

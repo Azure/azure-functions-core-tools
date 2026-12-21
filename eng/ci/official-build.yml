@@ -68,11 +68,4 @@ extends:
           parameters:
             projects: Azure.Functions.Cli.slnx
             sign: ${{ variables.sign }}
-            artifacts: ['pack']
-            build_args: -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
-
-        # Publishes drop_cli in parallel with the build job; ReadyToRun publishing is serial per agent.
-        - template: /eng/ci/templates/jobs/publish-cli.yml@self
-          parameters:
-            sign: ${{ variables.sign }}
             build_args: -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"

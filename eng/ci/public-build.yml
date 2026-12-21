@@ -57,7 +57,6 @@ extends:
           parameters:
             projects: Azure.Functions.Cli.slnx
             sign: false
-            publishSmokeForPullRequests: true
 
         - template: /eng/ci/templates/jobs/e2e-dotnet-windows.yml@self
 

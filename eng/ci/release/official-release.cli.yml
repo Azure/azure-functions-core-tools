@@ -49,6 +49,7 @@ extends:
       - template: /eng/ci/templates/jobs/build.yml@self
         parameters:
           sign: false
+          readyToRun: true
           artifacts: ['publish', 'npm']
           npmPackageDirectory: eng/tools/publish-tools/npm
           npmPackageNames: ${{ parameters.npmPackageNames }}

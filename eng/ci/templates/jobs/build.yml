@@ -20,8 +20,8 @@ parameters:
   type: object
   default:
   - azure-functions-core-tools
-# Pull requests that cannot affect runtime-specific publishing publish only the agent's host runtime.
-- name: publishSmokeForPullRequests
+# ReadyToRun dominates publish time, so only builds whose CLI binaries ship enable it.
+- name: readyToRun
   type: boolean
   default: false
 
@@ -113,21 +113,11 @@ jobs:
         displayName: Pack
 
     - ${{ if containsValue(parameters.artifacts, 'publish') }}:
-      - ${{ if and(parameters.publishSmokeForPullRequests, eq(variables['Build.Reason'], 'PullRequest')) }}:
-        - pwsh: ./eng/scripts/select-pr-publish-runtimes.ps1 -VariableName publish_rids_arg
-          displayName: Select runtimes to publish
-
-        - script: >-
-            dotnet build "$(build_solution)" -c ${{ parameters.configuration }} -v m --no-restore
-            -t:PublishAllRids "-p:AllRuntimesPublishRoot=$(publish_dir)" $(publish_rids_arg)
-            ${{ parameters.build_args }}
-          displayName: Publish selected runtimes
-
-      - ${{ else }}:
-        - script: >-
-            dotnet build "$(build_solution)" -c ${{ parameters.configuration }} -v m --no-restore
-            -t:PublishAllRids "-p:AllRuntimesPublishRoot=$(publish_dir)" ${{ parameters.build_args }}
-          displayName: Publish All Runtimes
+      - script: >-
+          dotnet build "$(build_solution)" -c ${{ parameters.configuration }} -v m --no-restore
+          -t:PublishAllRids "-p:AllRuntimesPublishRoot=$(publish_dir)" -p:PublishReadyToRun=${{ parameters.readyToRun }}
+          ${{ parameters.build_args }}
+        displayName: Publish All Runtimes
 
       - task: CopyFiles@2
         displayName: Copy files
