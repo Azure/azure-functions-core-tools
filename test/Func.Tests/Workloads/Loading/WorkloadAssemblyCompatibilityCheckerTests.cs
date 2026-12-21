@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
@@ -53,6 +54,28 @@ public class WorkloadAssemblyCompatibilityCheckerTests
         ex.Message.Should().StartWith($"[{PackageId}]");
         ex.Message.Should().Contain($"requires Azure.Functions.Cli.Abstractions {_referencedVersion.Major}.{_referencedVersion.Minor}");
         ex.Message.Should().Contain($"this CLI provides {_referencedVersion.Major - 1}.99");
+    }
+
+    [Fact]
+    public void Validate_MixedCaseAbstractionsReferenceIsStillChecked()
+    {
+        byte[] assemblyImage = File.ReadAllBytes(_fixturePath);
+        byte[] originalName = Encoding.UTF8.GetBytes("Azure.Functions.Cli.Abstractions");
+        byte[] mixedCaseName = Encoding.UTF8.GetBytes("azure.functions.cli.abstractions");
+        int nameOffset = assemblyImage.AsSpan().IndexOf(originalName);
+        nameOffset.Should().BeGreaterThanOrEqualTo(0);
+        assemblyImage.AsSpan(nameOffset + originalName.Length).IndexOf(originalName).Should().Be(-1);
+        mixedCaseName.CopyTo(assemblyImage.AsSpan(nameOffset));
+
+        var fileSystem = Substitute.For<IFileSystem>();
+        fileSystem.GetFile(AssemblyPath).Open(Arg.Any<FileStreamOptions>())
+            .Returns(_ => new MemoryStream(assemblyImage));
+        var checker = new WorkloadAssemblyCompatibilityChecker(
+            fileSystem,
+            new Version(_referencedVersion.Major - 1, 99));
+
+        FluentActions.Invoking(() => checker.Validate(PackageId, AssemblyPath))
+            .Should().ThrowExactly<InvalidWorkloadException>();
     }
 
     [Fact]

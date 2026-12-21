@@ -68,7 +68,7 @@ internal sealed class WorkloadAssemblyCompatibilityChecker(IFileSystem fileSyste
             foreach (AssemblyReferenceHandle handle in metadata.AssemblyReferences)
             {
                 AssemblyReference reference = metadata.GetAssemblyReference(handle);
-                if (metadata.StringComparer.Equals(reference.Name, AbstractionsAssemblyName))
+                if (metadata.StringComparer.Equals(reference.Name, AbstractionsAssemblyName, ignoreCase: true))
                 {
                     return reference.Version;
                 }
