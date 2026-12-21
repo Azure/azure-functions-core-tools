@@ -82,7 +82,7 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
             if (!allowUntrusted)
             {
                 string id = reader.NuspecReader.GetId();
-                if (!id.StartsWith("azure.functions.cli.workloads.", StringComparison.OrdinalIgnoreCase))
+                if (!FirstPartyWorkloadPackage.IsFirstParty(id))
                 {
                     throw Reject("The package id is outside the official azure.functions.cli.workloads. namespace.");
                 }
