@@ -34,7 +34,8 @@ internal sealed class PlainStartInitializationRenderer(IInteractionService inter
                 _interaction.WriteLine($"[init] {completed.StepId} complete{FormatMessage(completed.Message)}");
                 break;
             case StartInitializationStepFailedEvent failed:
-                _interaction.WriteLine($"[init] {failed.StepId} failed{FormatMessage(failed.Message)}");
+                string? message = failed.Message is null ? null : DiagnosticUrlRedactor.RedactText(failed.Message);
+                _interaction.WriteLine($"[init] {failed.StepId} failed{FormatMessage(message)}");
                 break;
             case StartInitializationCompletedEvent completed:
                 _interaction.WriteLine(

@@ -185,7 +185,7 @@ internal sealed class CompactRenderer(
         if (failure is not null)
         {
             _interaction.WriteLine("  Last logged error:");
-            using StringReader errorText = new(failure.Text);
+            using StringReader errorText = new(DiagnosticUrlRedactor.RedactText(failure.Text));
             for (int index = 0; index < 8 && errorText.ReadLine() is { } line; index++)
             {
                 _interaction.WriteRawLine(line.Length <= 500 ? line

@@ -180,6 +180,42 @@ public class JsonRendererTests
         exception.GetProperty("message").GetString().Should().Be("A connection string was not found. Please set your connection string.");
     }
 
+    [Fact]
+    public async Task PreservesHostLogMessageAndExceptionDetails()
+    {
+        var (renderer, stream) = NewRenderer();
+        var exceptionDetails = new HostLogExceptionDetails(
+            "DownloadException",
+            "Failed at https://user:secret@feed.test/index?token=private#fragment",
+            "at https://feed.test/index?sig=stack-secret",
+            new HostLogExceptionDetails(
+                "InnerException",
+                "Mirror https://mirror.test/index?key=inner-secret",
+                null));
+        var entry = new HostLogEntry(
+            DateTimeOffset.UtcNow,
+            "Test",
+            LogLevel.Error,
+            default,
+            "Download failed: https://feed.test/index?token=log-secret",
+            null,
+            new Dictionary<string, object?>())
+        {
+            ExceptionDetails = exceptionDetails,
+        };
+
+        await renderer.OnEventAsync(entry, [], TestContext.Current.CancellationToken);
+        await renderer.DisposeAsync();
+
+        JsonElement record = ReadAll(stream).Should().ContainSingle().Subject.RootElement;
+        record.GetProperty("message").GetString().Should().Be(entry.Message);
+        JsonElement exception = record.GetProperty("exception");
+        exception.GetProperty("message").GetString().Should().Be(exceptionDetails.Message);
+        exception.GetProperty("stack").GetString().Should().Be(exceptionDetails.Stack);
+        exception.GetProperty("inner_exception").GetProperty("message").GetString().Should()
+            .Be(exceptionDetails.InnerException!.Message);
+    }
+
     private static (JsonRenderer renderer, MemoryStream stream) NewRenderer()
     {
         var stream = new MemoryStream();

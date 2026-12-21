@@ -38,6 +38,28 @@ public sealed class UnexpectedErrorReporterTests
     }
 
     [Fact]
+    public void Report_RedactsUrlsFromSummaryAndVerboseExceptionChain()
+    {
+        var interaction = Substitute.For<IInteractionService>();
+        var reporter = new UnexpectedErrorReporter(interaction);
+        Exception exception = new IOException(
+            "Could not reach https://user:secret@feed.test/index?token=private#fragment",
+            new IOException("Mirror https://mirror.test/index?sig=inner"));
+
+        string reported = reporter.Report(exception, verbose: true);
+
+        reported.Should().Contain("https://feed.test/index").And.NotContain("secret").And.NotContain("private");
+        interaction.Received().WriteError(Arg.Is<string>(message =>
+            message.Contains("https://feed.test/index", StringComparison.Ordinal)
+            && !message.Contains("secret", StringComparison.Ordinal)
+            && !message.Contains("private", StringComparison.Ordinal)));
+        interaction.Received().WriteError(Arg.Is<string>(message =>
+            message.Contains("https://mirror.test/index", StringComparison.Ordinal)
+            && !message.Contains("secret", StringComparison.Ordinal)
+            && !message.Contains("sig=inner", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void Report_NullException_Throws()
     {
         var reporter = new UnexpectedErrorReporter(Substitute.For<IInteractionService>());

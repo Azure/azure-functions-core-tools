@@ -146,14 +146,14 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     catch (GracefulException ex)
     {
         activity?.Fail(ex);
-        interaction.WriteError(ex.Message);
-        jsonError = ex.Message;
+        jsonError = DiagnosticUrlRedactor.RedactText(ex.Message);
+        interaction.WriteError(jsonError);
 
         if (ex.VerboseMessage is not null
             && rootCommand is not null
             && commandParseResult?.GetValue(rootCommand.VerboseOption) is true)
         {
-            interaction.WriteHint(ex.VerboseMessage);
+            interaction.WriteHint(DiagnosticUrlRedactor.RedactText(ex.VerboseMessage));
         }
 
         exitCode = 1;

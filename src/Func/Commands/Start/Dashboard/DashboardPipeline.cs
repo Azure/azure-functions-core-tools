@@ -113,17 +113,13 @@ internal sealed class DashboardPipeline(
             using CancellationTokenSource summaryCts = new(TimeSpan.FromSeconds(5));
             await AttemptCleanupAsync(() => _renderer.OnSummaryAsync(summary, summaryCts.Token), cleanupFailures);
             await AttemptCleanupAsync(() => _renderer.DisposeAsync().AsTask(), cleanupFailures);
-            if (_eventSink is not null)
-            {
-                await AttemptCleanupAsync(() => _eventSink.DisposeAsync().AsTask(), cleanupFailures);
-            }
         }
 
         if (failure is not null)
         {
             foreach (Exception cleanupFailure in cleanupFailures.Where(exception => !ReferenceEquals(exception, failure.SourceException)))
             {
-                _interaction?.WriteWarning($"Run cleanup failed: {cleanupFailure.Message}");
+                _interaction?.WriteWarning($"Run cleanup failed: {DiagnosticUrlRedactor.RedactText(cleanupFailure.Message)}");
             }
 
             failure.Throw();
