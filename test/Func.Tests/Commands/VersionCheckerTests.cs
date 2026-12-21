@@ -13,27 +13,18 @@ public class VersionCheckerTests
     {
         using var cts = new CancellationTokenSource();
         cts.Cancel();
+        string userHome = Path.Combine(Path.GetTempPath(), "func-cli-tests", Guid.NewGuid().ToString("N"));
+        var paths = new CliConfigurationPathsOptions(userHome);
 
-        // Should not throw — returns null on cancellation
-        var result = await VersionChecker.CheckForUpdateAsync(cts.Token);
+        string? result = await VersionChecker.CheckForUpdateAsync(paths, cts.Token);
+
         result.Should().BeNull();
     }
 
-    [Fact]
-    public async Task CheckForUpdateAsync_DoesNotThrow()
-    {
-        // Even if network is unavailable, should return null gracefully
-        var result = await VersionChecker.CheckForUpdateAsync(TestContext.Current.CancellationToken);
-
-        // Result can be null (offline/current) or a version string — both are valid
-        if (result is not null)
-        {
-            Version.TryParse(result, out _).Should().BeTrue($"Expected valid version, got: {result}");
-        }
-    }
-
-    [Fact]
-    public async Task CheckForUpdateAsync_UsesUserConfigurationPathsForCache()
+    [Theory]
+    [InlineData("9999.0.0", "9999.0.0")]
+    [InlineData("0.0.0", null)]
+    public async Task CheckForUpdateAsync_UsesUserConfigurationPathsForCache(string cachedVersion, string? expectedVersion)
     {
         string userHome = Path.Combine(Path.GetTempPath(), "func-cli-tests", Guid.NewGuid().ToString("N"));
         var paths = new CliConfigurationPathsOptions(userHome);
@@ -41,11 +32,11 @@ public class VersionCheckerTests
         try
         {
             Directory.CreateDirectory(paths.Home);
-            File.WriteAllText(paths.VersionCachePath, "9999.0.0");
+            File.WriteAllText(paths.VersionCachePath, cachedVersion);
 
-            string? result = await VersionChecker.CheckForUpdateAsync(paths, CancellationToken.None);
+            string? result = await VersionChecker.CheckForUpdateAsync(paths, TestContext.Current.CancellationToken);
 
-            result.Should().Be("9999.0.0");
+            result.Should().Be(expectedVersion);
         }
         finally
         {
