@@ -1508,8 +1508,9 @@ public class NewAppCommandTests : IAsyncLifetime
             Directory.GetFileSystemEntries(output).Should().BeEquivalentTo([sentinel, Path.Combine(output, ".func")]);
             File.ReadAllBytes(sentinel).Should().Equal(sentinelContent);
             AssertConfigJsonHasShape(output, expectedStack: "python", expectedLanguage: null);
+            string displayPath = Path.GetRelativePath(Environment.CurrentDirectory, sentinel);
             _interaction.Lines.Should().Contain(
-                "ERROR: Cannot initialize the project because these files already exist: ./Http.txt. "
+                $"ERROR: Cannot initialize the project because these files already exist: {displayPath}. "
                 + "Use --output <empty-directory> to create a fresh project.");
             // Call 1 is the preflight dry run; the sentinel appears during call 2, before creation writes files.
             source.CallCount.Should().Be(2);
