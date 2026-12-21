@@ -1,0 +1,11 @@
+{
+  "bindings": [
+    {
+      "name": "MessageItem",
+      "type": "serviceBusTrigger",
+      "direction": "in",
+      "queueName": "QueueNameValue",
+      "connection": "ConnectionValue"
+    }
+  ]
+}

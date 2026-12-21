@@ -17,6 +17,7 @@ using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Update;
 using Azure.Functions.Cli.Workers;
+using Azure.Functions.Cli.Workloads;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -38,11 +39,27 @@ internal static class CliHostFactory
     /// Creates the builder, registers installed workloads, and builds the
     /// host. Caller is responsible for <see cref="IHost.StartAsync"/>.
     /// </summary>
-    public static async Task<IHost> CreateHostAsync(IInteractionService interaction, CancellationToken cancellationToken = default,
+    public static Task<IHost> CreateHostAsync(IInteractionService interaction, CancellationToken cancellationToken = default,
         ConsoleInterruptCoordinator? interrupts = null)
+        => CreateHostAsync(CreateBuilder(interaction, interrupts), cancellationToken);
+
+    /// <summary>
+    /// Registers installed workloads before building the invocation host.
+    /// </summary>
+    public static async Task<IHost> CreateHostAsync(HostApplicationBuilder builder, CancellationToken cancellationToken)
     {
-        HostApplicationBuilder builder = CreateBuilder(interaction, interrupts);
         await builder.RegisterWorkloadsAsync(cancellationToken);
+        return builder.Build();
+    }
+
+    /// <summary>
+    /// Builds a host for built-in maintenance without activating installed workload assemblies.
+    /// </summary>
+    public static IHost BuildWithoutWorkloadActivation(HostApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.Services.AddSingleton<IWorkloadProvider, WorkloadProvider>();
         return builder.Build();
     }
 

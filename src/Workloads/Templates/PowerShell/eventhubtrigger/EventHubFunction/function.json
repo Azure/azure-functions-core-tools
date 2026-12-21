@@ -1,0 +1,13 @@
+{
+  "bindings": [
+    {
+      "type": "eventHubTrigger",
+      "name": "eventHubMessages",
+      "direction": "in",
+      "eventHubName": "EventHubNameValue",
+      "connection": "ConnectionValue",
+      "cardinality": "many",
+      "consumerGroup": "ConsumerGroupValue"
+    }
+  ]
+}

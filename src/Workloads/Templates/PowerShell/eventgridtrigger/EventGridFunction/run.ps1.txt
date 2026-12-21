@@ -1,0 +1,5 @@
+param($eventGridEvent, $TriggerMetadata)
+
+Write-Host "PowerShell Event Grid trigger function processed event: $($eventGridEvent.id)"
+Write-Host "Event type: $($eventGridEvent.eventType)"
+Write-Host "Event subject: $($eventGridEvent.subject)"

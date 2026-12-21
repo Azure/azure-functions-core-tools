@@ -1,0 +1,12 @@
+{
+  "bindings": [
+    {
+      "name": "MessageItem",
+      "type": "serviceBusTrigger",
+      "direction": "in",
+      "topicName": "TopicNameValue",
+      "subscriptionName": "SubscriptionNameValue",
+      "connection": "ConnectionValue"
+    }
+  ]
+}
