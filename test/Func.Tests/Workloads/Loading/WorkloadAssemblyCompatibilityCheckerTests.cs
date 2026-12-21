@@ -38,6 +38,15 @@ public class WorkloadAssemblyCompatibilityCheckerTests
     }
 
     [Fact]
+    public void Validate_DefaultCheckerAcceptsBundledAbstractionsVersion()
+    {
+        FluentActions.Invoking(() => new WorkloadAssemblyCompatibilityChecker().Validate(
+                PackageId,
+                [CreateReference("Azure.Functions.Cli.Abstractions", _referencedVersion)]))
+            .Should().NotThrow();
+    }
+
+    [Fact]
     public void Validate_ReferencedMajorVersionIsOlder_Throws()
     {
         var checker = new WorkloadAssemblyCompatibilityChecker(new Version(2, 0));
