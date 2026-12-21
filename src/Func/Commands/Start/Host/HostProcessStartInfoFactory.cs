@@ -62,6 +62,11 @@ internal sealed class HostProcessStartInfoFactory
         startInfo.ArgumentList.Add("--urls");
         startInfo.ArgumentList.Add(listenUriText);
 
+        foreach (KeyValuePair<string, string> pair in context.CliConfiguration)
+        {
+            startInfo.ArgumentList.Add($"--{pair.Key}={pair.Value}");
+        }
+
         foreach (KeyValuePair<string, string> pair in context.HostRunContext.EnvironmentVariables)
         {
             startInfo.Environment[pair.Key] = pair.Value;
