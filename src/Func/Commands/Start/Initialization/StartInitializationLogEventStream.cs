@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.Events;
 using Microsoft.Extensions.Logging;
 
@@ -102,7 +103,7 @@ internal sealed class StartInitializationLogEventStream(IEnumerable<StartInitial
             StartupCategory,
             LogLevel.Error,
             default,
-            FormatMessage(title, failed.Message),
+            FormatMessage(title, failed.Message is null ? null : DiagnosticUrlRedactor.RedactText(failed.Message)),
             Exception: null,
             attributes);
     }

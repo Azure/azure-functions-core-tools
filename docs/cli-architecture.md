@@ -6,9 +6,16 @@ This document explains the runtime architecture of the Azure Functions Core Tool
 
 ## Startup Flow
 
+Each invocation first builds a host without installed workloads and parses the arguments with that built-in command tree. `CliInvocation` then asks the selected command whether it needs workloads (`FuncCliCommand.GetWorkloadRequirement`). Version and bulk uninstall never do; help and `workload list` do only when workloads are registered. An unmatched token or parse error always activates workloads, because it may name a workload command. When workloads are needed, the built-in host is disposed, a shared workload usage lease is acquired, and an activated host is built and reparsed. Both parses use the same response-file contents. If admission fails, the built-in parse still determines whether the error is reported as JSON. A home that cannot be written and has no lease file proceeds without a lease.
+
 ```
 Program.cs
   ├── Build IInteractionService (Spectre + DefaultTheme)
+  │
+  ├── CliInvocation.CreateAsync
+  │   ├── Build a host without workloads and parse with the built-in tree
+  │   ├── Built-in route: keep this host and parse result
+  │   └── Otherwise: dispose it, take a shared workload usage lease, then:
   │
   ├── HostApplicationBuilder
   │   ├── Register IInteractionService
@@ -18,9 +25,7 @@ Program.cs
   │            calls tag commands with the owning workload; the builder also
   │            registers IProjectStack and any supporting services)
   │
-  ├── host.StartAsync()    ← OTel listeners subscribed before any tracing
-  │
-  ├── Parser.CreateCommand(host.Services)
+  ├── Parser.CreateCommand(host.Services), then Parser.Parse
   │   ├── Build root command
   │   ├── Resolve every FuncCliCommand from DI:
   │   │     ├── Built-in commands (IBuiltInCommand): init, new, start, update, pack, publish, version, help, profile, workload
@@ -30,12 +35,14 @@ Program.cs
   │   │   other; emit a warning to stderr that names the offending workload(s)
   │   └── Replace help rendering with Spectre on all commands
   │
+  ├── host.StartAsync()    ← OTel listeners subscribed before any tracing
+  │
   ├── Wire cancellation (Ctrl+C / SIGTERM via CancellationTokenSource)
   ├── Fire background CLI version check (non-blocking)
   │
   ├── Start root command activity (telemetry wraps the entire invocation)
   │
-  ├── rootCommand.Parse(args).InvokeAsync()
+  ├── Invoke the parse result from the selected host
   │
   ├── Print CLI version upgrade notice (if newer v5 release available)
   │
@@ -398,6 +405,7 @@ The CLI persists configuration, profiles, caches, the version-check stamp, workl
 - The env var is read directly (not via `IConfiguration`) so host config, global config, or project `.func/config.json` can't redirect it.
 - `FUNC_CLI_WORKLOADS_HOME` overrides the workloads root independently of `FUNC_CLI_HOME`.
 - **Build-time**: `-p:FuncHomeBesideBinary=true` changes the default to the `azfunc` executable's own directory (the .NET tool already installs each version into an isolated folder). Nightly builds use this so each installed version keeps isolated workloads and state, and `dotnet tool update` / `uninstall` removes them with the old version.
+- **Host secrets**: `azfunc run` passes a per-app folder for file-based secrets at `host/secrets/<app-key>/`, where `<app-key>` is a SHA-256 hash of the project's full path. The CLI sets `FUNC_CLI_SECRETS_PATH` on the host process last, so project settings and deferred worker variables can't override it, and the host fails to start if it's missing. The host creates the folder only when its configured secrets backend uses local files, including sentinel files; runs with no secrets backend don't create it. On Unix, newly created `host/secrets/` and app folders use mode `0700`; existing folders have non-owner and special permission bits removed without changing their owner permission bits. On Windows they inherit the CLI home's permissions.
 
 On Windows, `azfunc run` launches the host through a directory junction if the
 host executable path is 260 characters or longer. The junction is named
@@ -507,4 +515,4 @@ go to the requested directory, which the template engine creates if missing afte
 
 Creation rejects `--force` and does not offer a JSON format. Use `azfunc new list` to browse templates. A failed or
 unsupported post action exits 1; a declined script does not fail the command. The hidden `azfunc init` command only
-reports migration guidance, and `func templates` has been removed.
+reports migration guidance, and `azfunc templates` has been removed.

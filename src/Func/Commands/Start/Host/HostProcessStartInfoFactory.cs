@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Commands.Start.Host;
 
@@ -67,6 +68,10 @@ internal sealed class HostProcessStartInfoFactory
             startInfo.Environment[pair.Key] = pair.Value;
         }
 
+        // Set last, and drop any deferred copy the host would otherwise apply over it, so project
+        // settings, workloads and the inherited environment can't redirect where keys are stored.
+        startInfo.Environment.Remove(StartHostConfiguration.DeferredWorkerEnvironmentPrefix + HostSecretsDirectory.EnvironmentVariable);
+        startInfo.Environment[HostSecretsDirectory.EnvironmentVariable] = context.SecretsPath;
         startInfo.Environment[ScriptRootEnvironmentVariable] = context.HostRunContext.StartupDirectory.FullName;
         startInfo.Environment[AzureFunctionsEnvironmentVariable] = "Development";
         if (port == 0)

@@ -90,6 +90,24 @@ public class SpectreInteractionServiceTests
         stderr.Output.Should().BeEmpty();
     }
 
+    [Fact]
+    public void DiagnosticOutput_LeavesCallerTextUnchanged()
+    {
+        using BufferedConsole stdout = new(interactive: false, ansi: false, noColor: true);
+        using BufferedConsole stderr = new(interactive: false, ansi: false, noColor: true);
+        SpectreInteractionService service = new(new DefaultTheme(), stdout, stderr);
+
+        service.WriteError("Failed at https://user:secret@feed.test/index?token=private.");
+        service.WriteWarning("Retry https://feed.test/next?sig=credential");
+        service.WriteHint("Details: https://feed.test/log?key=hidden");
+        service.WriteRawLine("{\"source\":\"https://feed.test/index?key=preserved\"}");
+
+        stderr.Output.Should().Contain("https://user:secret@feed.test/index?token=private.")
+            .And.Contain("https://feed.test/next?sig=credential");
+        stdout.Output.Should().Contain("https://feed.test/log?key=hidden")
+            .And.Contain("https://feed.test/index?key=preserved");
+    }
+
     public static IEnumerable<object[]> Capabilities()
     {
         foreach (bool input in new[] { false, true })

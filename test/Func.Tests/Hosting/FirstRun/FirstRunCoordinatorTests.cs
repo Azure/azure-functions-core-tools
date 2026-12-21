@@ -77,6 +77,7 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
+        await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(TestContext.Current.CancellationToken);
         await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
@@ -126,7 +127,7 @@ public sealed class FirstRunCoordinatorTests
     [InlineData(false)]
     [InlineData(false, "--force")]
     [InlineData(true)]
-    public async Task New_UninitializedProject_FailsWithoutSetupOrWrites(bool markerPresent, params string[] args)
+    public async Task New_UninitializedProject_DoesNotRunSetupOrWrite(bool markerPresent, params string[] args)
     {
         _stateStore.GetStateAsync(Arg.Any<CancellationToken>())
             .Returns(markerPresent ? FirstRunState.MarkerWithoutWorkloads : FirstRunState.NeverPrompted);
@@ -149,9 +150,16 @@ public sealed class FirstRunCoordinatorTests
                 new InvocationConfiguration { EnableDefaultExceptionHandler = false },
                 TestContext.Current.CancellationToken);
 
-            exitCode.Should().Be(1);
-            _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
-                .And.Contain(args.Contains("--force") ? "reserved for future use" : "Specify a template name after 'azfunc new'");
+            if (args.Contains("--force"))
+            {
+                exitCode.Should().Be(1);
+                _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:").And.Contain("reserved for future use");
+            }
+            else
+            {
+                exitCode.Should().Be(0);
+                _interaction.Lines.Should().Contain("RULE: Installed template examples");
+            }
             Directory.GetFileSystemEntries(directory.FullName).Should().Equal(file);
             File.ReadAllText(file).Should().Be("<Project />");
             _interaction.ConfirmCalls.Should().Be(0);

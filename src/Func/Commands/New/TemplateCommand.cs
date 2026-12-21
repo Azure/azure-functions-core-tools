@@ -158,6 +158,11 @@ internal abstract class TemplateCommand : FuncCliCommand
     protected static bool HasReservedForceOption(ParseResult parseResult)
         => parseResult.Tokens.Any(token => token.Type == TokenType.Option && token.Value == "--force");
 
+    private protected static bool IsBareInvocation(ParseResult parseResult, TemplateCreationRequest request, Option? allowedOption = null)
+        => request.Template is null && request.TemplateTokens.Count == 0
+            && !parseResult.CommandResult.Command.Options.Any(option => option != allowedOption && !option.Recursive
+                && parseResult.GetResult(option) is { Implicit: false });
+
     protected static string? GetMisplacedTemplateNameError(ParseResult parseResult, Argument<string?> templateArgument)
     {
         if (parseResult.GetResult(templateArgument) is not { Tokens.Count: > 0 } argumentResult)

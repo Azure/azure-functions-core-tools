@@ -117,6 +117,56 @@ public sealed class WorkloadPackageSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task ResolveAsync_AliasSharedWithThirdParty_ResolvesFirstPartyPackage()
+    {
+        const string alias = "bundles";
+        const string firstParty = "Azure.Functions.Cli.Workloads.Bundles";
+        _catalog.SearchAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .Returns(
+            [
+                SearchResult("Contoso.Bundles", alias, "workload"),
+                SearchResult(firstParty, alias, "rid-pointer"),
+                SearchResult($"{firstParty}.win-x64", alias, "content") with { Rid = "win-x64" },
+            ]);
+
+        ResolvedPackage resolved = await NewSource().ResolveAsync(
+            alias, version: null, source: null, includePrerelease: null, exact: false, TestContext.Current.CancellationToken);
+
+        resolved.PackageId.Should().Be(firstParty);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_AliasSharedByFirstPartyPackages_Throws()
+    {
+        const string alias = "bundles";
+        _catalog.SearchAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .Returns(
+            [
+                SearchResult("Contoso.Bundles", alias, "workload"),
+                SearchResult("Azure.Functions.Cli.Workloads.One", alias, "workload"),
+                SearchResult("azure.functions.cli.workloads.two", alias, "workload"),
+            ]);
+
+        Func<Task> act = () => NewSource().ResolveAsync(alias, version: null, source: null, includePrerelease: null, exact: false);
+
+        (await act.Should().ThrowExactlyAsync<AmbiguousPackageMatchException>()
+            .WithMessage("*Azure.Functions.Cli.Workloads.One*azure.functions.cli.workloads.two*"))
+            .Which.Message.Should().NotContain("Contoso.Bundles");
+    }
+
+    [Fact]
+    public async Task ResolveAsync_SingleThirdPartyAlias_ResolvesIt()
+    {
+        _catalog.SearchAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .Returns([SearchResult("Contoso.DevKit", "devkit", "workload")]);
+
+        ResolvedPackage resolved = await NewSource().ResolveAsync(
+            "devkit", version: null, source: null, includePrerelease: null, exact: false, TestContext.Current.CancellationToken);
+
+        resolved.PackageId.Should().Be("Contoso.DevKit");
+    }
+
+    [Fact]
     public async Task ResolveAsync_MissingStableVersion_SuggestsPrerelease()
     {
         _catalog.ResolveLatestVersionAsync(

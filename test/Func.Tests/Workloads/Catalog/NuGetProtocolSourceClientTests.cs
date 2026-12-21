@@ -1,10 +1,13 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Net;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Newtonsoft.Json.Linq;
 using NSubstitute;
 using NuGet.Common;
+using NuGet.Packaging.Core;
+using NuGet.Protocol;
 using NuGet.Protocol.Core.Types;
 using NuGet.Versioning;
 using PackageSource = NuGet.Configuration.PackageSource;
@@ -32,7 +35,7 @@ public sealed class NuGetProtocolSourceClientTests
             }
             """);
 
-        CatalogSearchResult only = NuGetProtocolSourceClient.ParseV3Hits(response, _source).Should().ContainSingle().Subject;
+        CatalogSearchResult only = NuGetProtocolSourceClient.ParseV3Hits(response, _source).Should().ContainSingle().Subject.Result;
         only.PackageId.Should().Be("Workloads.Python");
         only.Aliases.Should().Equal(["python"]);
     }
@@ -53,7 +56,7 @@ public sealed class NuGetProtocolSourceClientTests
             """);
 
         NuGetProtocolSourceClient.ParseV3Hits(response, _source).Should().ContainSingle()
-            .Which.Aliases.Should().Equal(["node", "nodejs"]);
+            .Which.Result.Aliases.Should().Equal(["node", "nodejs"]);
     }
 
     [Fact]
@@ -69,7 +72,7 @@ public sealed class NuGetProtocolSourceClientTests
             }
             """);
 
-        var results = NuGetProtocolSourceClient.ParseV3Hits(response, _source);
+        var results = NuGetProtocolSourceClient.ParseV3Hits(response, _source).Select(hit => hit.Result).ToList();
 
         results.Count.Should().Be(3);
         results.Single(r => r.PackageId == "Workloads.Python").Kind.Should().Be("workload");
@@ -102,7 +105,7 @@ public sealed class NuGetProtocolSourceClientTests
     }
 
     [Fact]
-    public void ParseV3Hits_FiltersHitsLackingFuncCliWorkloadPackageType()
+    public void ParseV3Hits_RejectsOtherPackageTypesAndMarksUntypedHitsUnconfirmed()
     {
         var response = JObject.Parse("""
             {
@@ -128,9 +131,9 @@ public sealed class NuGetProtocolSourceClientTests
         var results = NuGetProtocolSourceClient.ParseV3Hits(response, _source);
 
         results.Count.Should().Be(2);
-        results.Should().Contain(r => r.PackageId == "Workloads.Python");
-        results.Should().Contain(r => r.PackageId == "Workloads.NoPackageTypes");
-        results.Should().NotContain(r => r.PackageId == "Azure.Functions.Cli.Abstractions");
+        results.Should().Contain(r => r.Result.PackageId == "Workloads.Python" && r.HasWorkloadType);
+        results.Should().Contain(r => r.Result.PackageId == "Workloads.NoPackageTypes" && !r.HasWorkloadType);
+        results.Should().NotContain(r => r.Result.PackageId == "Azure.Functions.Cli.Abstractions");
     }
 
     [Fact]
@@ -148,7 +151,72 @@ public sealed class NuGetProtocolSourceClientTests
             }
             """);
 
-        NuGetProtocolSourceClient.ParseV3Hits(response, _source).Should().ContainSingle();
+        NuGetProtocolSourceClient.ParseV3Hits(response, _source).Should().ContainSingle().Which.HasWorkloadType.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SearchWorkloadAsync_LegacyFeed_FiltersPackagesAndVersionsByManifest(bool allVersions)
+    {
+        const string workloadId = "Tools.Sample";
+        const string preview = "2.0.0-Preview.1+Build.7";
+        var index = new ServiceIndexResourceV3(JObject.Parse("""
+            {"version":"3.0.0","resources":[
+                {"@id":"https://feed.test/query","@type":"SearchQueryService/3.0.0-beta"},
+                {"@id":"https://feed.test/flat","@type":"PackageBaseAddress/3.0.0"}
+            ]}
+            """), DateTime.UtcNow);
+        var registration = Substitute.For<PackageMetadataResource>();
+        IPackageSearchMetadata[] versions = [VersionMetadata(workloadId, "0.9.0"), VersionMetadata(workloadId, "1.0.0"), VersionMetadata(workloadId, preview)];
+        IPackageSearchMetadata library = VersionMetadata("Library", "1.0.0");
+        registration.GetMetadataAsync(workloadId, true, false, Arg.Any<SourceCacheContext>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IEnumerable<IPackageSearchMetadata>>(versions));
+        registration.GetMetadataAsync("Library", true, false, Arg.Any<SourceCacheContext>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IEnumerable<IPackageSearchMetadata>>([library]));
+        using var clientHandler = new HttpClientHandler();
+        using var handler = new FeedHttpHandler(uri => uri.PathAndQuery switch
+        {
+            var path when uri.AbsolutePath == "/query" && path.Contains("skip=0&", StringComparison.Ordinal) => """
+                {"totalHits":0,"data":[
+                    {"id":"Library","version":"1.0.0","tags":"func-workload"},
+                    {"id":"Tools.Sample.win-x64","version":"2.0.0","tags":"func-workload rid:win-x64"}
+                ]}
+                """,
+            var path when uri.AbsolutePath == "/query" && path.Contains("skip=2&", StringComparison.Ordinal) => $$"""
+                {"totalHits":0,"data":[
+                    {"id":"{{workloadId}}","version":"{{preview}}"},
+                    {"id":"Templates.Sample","version":"1.0.0","packageTypes":["FuncTemplate"]}
+                ]}
+                """,
+            var path when uri.AbsolutePath == "/query" && path.Contains("skip=4&", StringComparison.Ordinal) =>
+                """{"totalHits":0,"data":[]}""",
+            "/flat/library/1.0.0/library.nuspec" or "/flat/tools.sample/1.0.0/tools.sample.nuspec" =>
+                "<package><metadata /></package>",
+            "/flat/tools.sample.win-x64/2.0.0/tools.sample.win-x64.nuspec" =>
+                """<package><metadata><packageTypes><packageType name="FuncCliWorkloadRidPackage" /></packageTypes></metadata></package>""",
+            "/flat/tools.sample/2.0.0-preview.1/tools.sample.nuspec" or "/flat/tools.sample/0.9.0/tools.sample.nuspec" =>
+                """<package><metadata><packageTypes><packageType name="funccliworkload" /></packageTypes></metadata></package>""",
+            _ => throw new InvalidOperationException($"Unexpected request: {uri}"),
+        });
+        using var httpSource = new HttpSource(_source,
+            () => Task.FromResult<HttpHandlerResource>(new HttpHandlerResourceV3(clientHandler, handler)), NullThrottle.Instance);
+        var client = new NuGetProtocolSourceClient(TestRepository.Build(_source, index, registration, new HttpSourceResource(httpSource)));
+
+        var rows = await client.SearchWorkloadAsync(new() { IncludePrerelease = true, Take = 2 }, allVersions, TestContext.Current.CancellationToken);
+
+        rows.Should().OnlyContain(row => row.PackageId == workloadId);
+        rows.Select(row => row.LatestVersion).Should().Equal(allVersions
+            ? [NuGetVersion.Parse("0.9.0"), NuGetVersion.Parse(preview)]
+            : [NuGetVersion.Parse(preview)]);
+
+        static IPackageSearchMetadata VersionMetadata(string id, string version)
+        {
+            var metadata = Substitute.For<IPackageSearchMetadata>();
+            metadata.Identity.Returns(new PackageIdentity(id, NuGetVersion.Parse(version)));
+            metadata.IsListed.Returns(true);
+            return metadata;
+        }
     }
 
 
@@ -253,6 +321,12 @@ public sealed class NuGetProtocolSourceClientTests
             """);
 
         NuGetProtocolSourceClient.ParseV3Hits(response, _source)
-            .Select(r => r.PackageId).Should().Equal("workloads.test", "untyped.test");
+            .Select(r => r.Result.PackageId).Should().Equal("workloads.test", "untyped.test");
+    }
+
+    private sealed class FeedHttpHandler(Func<Uri, string> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(respond(request.RequestUri!)) });
     }
 }

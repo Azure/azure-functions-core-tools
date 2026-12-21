@@ -146,8 +146,9 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
         IReadOnlyList<CatalogSearchResult> rows = version is null
             ? await _catalog.SearchAsync(query, cancellationToken)
             : await _catalog.SearchVersionsAsync(query, cancellationToken);
-        List<CatalogSearchResult> matches = [.. rows.Where(row => (version is null || row.LatestVersion == version)
-            && row.Aliases.Contains(alias, StringComparer.OrdinalIgnoreCase))];
+        List<CatalogSearchResult> matches = [.. FirstPartyWorkloadPackage.PreferFirstParty(
+            [.. rows.Where(row => (version is null || row.LatestVersion == version) && row.Aliases.Contains(alias, StringComparer.OrdinalIgnoreCase))],
+            row => row.PackageId)];
 
         // Some feeds return per-RID content alongside its user-facing pointer. Keep
         // the content-install policy separate from stack selection: a package's

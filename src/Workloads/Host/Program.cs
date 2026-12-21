@@ -23,6 +23,7 @@ internal static class Program
 
         HostApplicationBuilder builder = DotnetHost.CreateEmptyApplicationBuilder(null);
         builder.Services.AddSingleton<HostShell>();
+        builder.Services.AddSingleton<IHostSecretsDirectoryInitializer, HostSecretsDirectoryInitializer>();
         builder.Services.AddSingleton<IFunctionsHostRunner, FunctionsHostRunner>();
 
         using IHost shellHost = builder.Build();
@@ -96,6 +97,9 @@ internal static class Program
     /// existing value for the same target; a workload that needs to preserve a base value composes
     /// the full value on its side, since the host is intentionally value-agnostic.
     /// </summary>
+    /// <remarks>
+    /// Skips targets the CLI owns, such as the secrets path, so a deferred entry can't override them.
+    /// </remarks>
     internal static IEnumerable<(string Name, string Value)> ReadDeferredWorkerEnvironment(System.Collections.IDictionary environment)
     {
         ArgumentNullException.ThrowIfNull(environment);
@@ -107,7 +111,11 @@ internal static class Program
                 && key.Length > DeferredWorkerEnvironmentPrefix.Length
                 && entry.Value is string value)
             {
-                yield return (key[DeferredWorkerEnvironmentPrefix.Length..], value);
+                string name = key[DeferredWorkerEnvironmentPrefix.Length..];
+                if (!string.Equals(name, FunctionsHostRunner.SecretsPathEnvironmentVariable, StringComparison.OrdinalIgnoreCase))
+                {
+                    yield return (name, value);
+                }
             }
         }
     }
