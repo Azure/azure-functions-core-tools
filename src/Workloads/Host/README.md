@@ -6,9 +6,9 @@ payload consumed by the Azure Functions CLI when running function apps locally.
 ## Install
 
 ```bash
-func workload install Azure.Functions.Cli.Workloads.Host.<rid>
+azfunc workload install Azure.Functions.Cli.Workloads.Host.<rid>
 # or by alias
-func workload install host
+azfunc workload install host
 ```
 > Note: released packages are RID-specific, for example `Azure.Functions.Cli.Workloads.Host.win-x64`. The CLI resolves the current RID package internally; end users should normally install/manage the workload by the shorter alias `host`.
 
@@ -39,7 +39,7 @@ so worker startup cannot block on the monitor's pending read.
 | `--urls <value>` | Azure Functions Host / ASP.NET Core | Listener URL configuration forwarded to the host. By default, the CLI launches with `http://127.0.0.1:<port>` and reports the bound address without changing its IP address family. |
 | Any other host-supported argument | Azure Functions Host | Forwarded unchanged. The workload shell does not validate, normalize, or translate host arguments. |
 
-Use `func run . --port 0` (or its `func start` alias) to let the OS assign an
+Use `azfunc run . --port 0` (or its `azfunc start` alias) to let the OS assign an
 available port. By default, the host binds directly to `http://127.0.0.1:0`, without reserving
 and releasing a candidate port first. After binding, the shell reads the
 server's actual listening address and emits `host.listen_uri` in a structured
@@ -48,7 +48,7 @@ port and bound address in plain, JSON, and dashboard output. Scoped IPv6
 addresses retain their zone identifier, URI-encoded in the reported URL. For example:
 
 ```bash
-func run . --no-build --format json --port 0 --no-azurite
+azfunc run . --no-build --format json --port 0 --no-azurite
 ```
 
 In JSON output, read `attributes["host.listen_uri"]` on the `HostListening`
@@ -59,7 +59,7 @@ listening URL.
 
 Use `--address` to specify an IPv4 or IPv6 bind address, or set
 `Host.LocalHttpAddress` in the app's `local.settings.json`. The command-line
-option takes precedence over the setting. `func start` accepts the same option.
+option takes precedence over the setting. `azfunc start` accepts the same option.
 The actual bound IP address is preserved in reported URLs, including loopback
 and wildcard addresses.
 

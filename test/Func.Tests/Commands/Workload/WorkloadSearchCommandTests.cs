@@ -106,7 +106,7 @@ public class WorkloadSearchCommandTests
         _interaction.Lines.Should().Contain(l => l.StartsWith("Alias:") && l.EndsWith("python"));
         _interaction.Lines.Should().Contain(l => l.StartsWith("Description:") && l.EndsWith("Python workload"));
         _interaction.Lines.Should().Contain("HINT: Showing 1 result.");
-        _interaction.Lines.Should().Contain("HINT: Run 'func workload install <package-id> --exact' to install a package by ID.");
+        _interaction.Lines.Should().Contain("HINT: Run 'azfunc workload install <package-id> --exact' to install a package by ID.");
         _interaction.Lines.Should().Contain("HINT: When several versions or channels exist, pass --version (-v) to install a specific one.");
     }
 

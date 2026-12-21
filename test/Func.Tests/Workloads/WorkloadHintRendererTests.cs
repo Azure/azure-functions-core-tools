@@ -30,8 +30,8 @@ public class WorkloadHintRendererTests
 
         // Assert
         _interaction.AllOutput.Should().Contain("No installed stack matches --stack 'comet'.");
-        _interaction.AllOutput.Should().NotContain("func setup --features");
-        _interaction.AllOutput.Should().Contain("func workload search --stack");
+        _interaction.AllOutput.Should().NotContain("azfunc setup --features");
+        _interaction.AllOutput.Should().Contain("azfunc workload search --stack");
     }
 
     [Fact]
@@ -68,8 +68,8 @@ public class WorkloadHintRendererTests
 
         // Assert
         _interaction.AllOutput.Should().Contain("No installed stack is available to initialize a project.");
-        _interaction.AllOutput.Should().Contain("func workload search --stack");
-        _interaction.AllOutput.Should().Contain("func workload install <package-id> --exact");
+        _interaction.AllOutput.Should().Contain("azfunc workload search --stack");
+        _interaction.AllOutput.Should().Contain("azfunc workload install <package-id> --exact");
     }
 
     [Fact]
@@ -106,6 +106,6 @@ public class WorkloadHintRendererTests
 
         // Assert
         _interaction.AllOutput.Should().Contain("Auto-selecting 'dotnet'");
-        _interaction.AllOutput.Should().Contain("func workload search");
+        _interaction.AllOutput.Should().Contain("azfunc workload search");
     }
 }

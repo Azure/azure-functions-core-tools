@@ -1,11 +1,11 @@
 # Azure Functions CLI
 
-The func CLI is used to create, develop, test, run, and debug Azure Functions locally.
+Use `azfunc` to create, develop, test, run, and debug Azure Functions locally.
 
 ## Usage
 
 ```
-func <command> [options]
+azfunc <command> [options]
 ```
 
 ## Global Options
@@ -22,8 +22,8 @@ func <command> [options]
 
 | Command | Description |
 |---------|-------------|
-| `init` | Initialize a new Azure Functions project. |
-| `new` | Create a new function from a template. |
+| `new app` | Create, adopt, or repair an Azure Functions project. |
+| `new <template>` | Create a project or add a function from a template. |
 | `run` | Launch the Azure Functions host runtime (alias: `start`). |
 | `setup` | Prepare local CLI dependencies (host, worker, stack, templates, extension bundle). |
 | `update` | Update the Azure Functions CLI. |
@@ -33,12 +33,12 @@ func <command> [options]
 
 | Command | Description |
 |---------|-------------|
-| `templates list` | List installed templates. |
-| `templates search` | Search templates in the template index. |
-| `templates details` | Show template details, including the package that provides it. |
-| `templates install` | Install a template package. |
-| `templates uninstall` | Uninstall a managed template package. |
-| `templates update` | Update managed template packages. |
+| `new list` | List installed templates. |
+| `new search` | Search templates in the template index. |
+| `new details` | Show template details, including the package that provides it. |
+| `new install` | Install a template package. |
+| `new uninstall` | Uninstall a managed template package. |
+| `new update` | Update managed template packages. |
 
 ### Workload Management
 
@@ -63,27 +63,27 @@ func <command> [options]
 
 ```bash
 # Initialize a new project
-func new app --language csharp
+azfunc new app --language csharp
 
 # Create a new function
-func new httptrigger --name MyFunction
+azfunc new httptrigger --name MyFunction
 
 # Run the Functions host
-func run
+azfunc run
 
 # Install a workload
-func workload install dotnet
+azfunc workload install dotnet
 
 # List installed workloads
-func workload list
+azfunc workload list
 
 # Set up all dependencies for the current project
-func setup
+azfunc setup
 ```
 
 ### Offline project preparation
 
-`func run --offline` (also available as `func start --offline`) uses installed
+`azfunc run --offline` (also available as `azfunc start --offline`) uses installed
 workloads and prevents CLI-managed dependency downloads during preparation.
 .NET builds use existing restore assets, Go uses local modules and toolchains,
 and Maven runs offline. A Maven wrapper is not run offline because it can

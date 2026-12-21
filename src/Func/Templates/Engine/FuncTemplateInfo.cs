@@ -10,13 +10,10 @@ using Microsoft.TemplateEngine.Edge.Template;
 namespace Azure.Functions.Cli.Templates.Engine;
 
 /// <summary>
-/// Adds a func-owned wrapper around template engine metadata.
+/// Wraps template engine metadata and the parsed CLI host configuration.
 /// </summary>
-/// <remarks>
-/// Wraps engine metadata and its parsed func host configuration.
-/// </remarks>
 /// <param name="template">The underlying template engine metadata.</param>
-/// <param name="hostData">The parsed func host configuration.</param>
+/// <param name="hostData">The parsed <c>func.host.json</c> configuration.</param>
 /// <param name="settings">The engine environment that discovered the template, used to instantiate it.</param>
 internal sealed class FuncTemplateInfo(ITemplateInfo template,
     FuncTemplateHostData hostData, IEngineEnvironmentSettings? settings = null)
@@ -122,7 +119,7 @@ internal sealed class FuncTemplateInfo(ITemplateInfo template,
     }
 
     /// <summary>
-    /// Loads the selected func host configuration and wraps the template metadata.
+    /// Loads the selected CLI host configuration and wraps the template metadata.
     /// </summary>
     /// <exception cref="JsonException">The host configuration contains invalid metadata.</exception>
     /// <exception cref="FileNotFoundException">The declared host configuration file is missing.</exception>

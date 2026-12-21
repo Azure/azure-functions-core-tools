@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using Azure.Functions.Cli;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start;
-using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
@@ -70,7 +69,7 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     try
     {
         string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
-        using CliInvocationHost invocation = await CliInvocationHost.CreateAsync(interaction, interrupts, new WorkloadPathsOptions(),
+        using CliInvocation invocation = await CliInvocation.CreateAsync(interaction, interrupts, new WorkloadPathsOptions(),
             normalizedArgs, (builtInRoot, builtInParse) =>
             {
                 // Keep a failure before activation, such as a busy workload home, in this command's output contract.
@@ -87,8 +86,6 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
 
         rootCommand = invocation.RootCommand;
         commandParseResult = invocation.ParseResult;
-        bool bulkUninstall = commandParseResult.CommandResult.Command is WorkloadUninstallCommand uninstall
-            && uninstall.IsPurge(commandParseResult);
 
         commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
         var selectedCommand = commandParseResult.CommandResult.Command as FuncCliCommand;
@@ -116,8 +113,7 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         }
 
         IFirstRunCoordinator firstRunCoordinator = host.Services.GetRequiredService<IFirstRunCoordinator>();
-        int? firstRunExitCode = bulkUninstall ? null
-            : await firstRunCoordinator.EnsureFirstRunPromptedAsync(commandName, commandParseResult, cts.Token);
+        int? firstRunExitCode = await firstRunCoordinator.EnsureFirstRunPromptedAsync(commandName, commandParseResult, cts.Token);
         if (firstRunExitCode is int firstRunResult)
         {
             exitCode = firstRunResult;

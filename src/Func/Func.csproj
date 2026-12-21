@@ -6,7 +6,7 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
     <RuntimeIdentifiers>$(_CliRuntimeIdentifiers)</RuntimeIdentifiers>
-    <AssemblyName>func</AssemblyName>
+    <AssemblyName>$(_CliAssemblyName)</AssemblyName>
     <RootNamespace>$(TopLevelNamespace)</RootNamespace>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SelfContained>true</SelfContained>
@@ -21,7 +21,7 @@
     <IsPackable>true</IsPackable>
     <PackAsTool>true</PackAsTool>
     <PackageId>Azure.Functions.Cli</PackageId>
-    <ToolCommandName>func</ToolCommandName>
+    <ToolCommandName>$(AssemblyName)</ToolCommandName>
     <Description>Develop, run, and debug Azure Functions locally.</Description>
     <TargetsForTfmSpecificContentInPackage Condition="'$(RuntimeIdentifier)' != ''">$(TargetsForTfmSpecificContentInPackage);PackFuncInstallationMetadata</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>

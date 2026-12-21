@@ -77,6 +77,7 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
+        await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(TestContext.Current.CancellationToken);
         await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
@@ -151,7 +152,7 @@ public sealed class FirstRunCoordinatorTests
 
             exitCode.Should().Be(1);
             _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
-                .And.Contain(args.Contains("--force") ? "reserved for future use" : "Specify a template name after 'func new'");
+                .And.Contain(args.Contains("--force") ? "reserved for future use" : "Specify a template name after 'azfunc new'");
             Directory.GetFileSystemEntries(directory.FullName).Should().Equal(file);
             File.ReadAllText(file).Should().Be("<Project />");
             _interaction.ConfirmCalls.Should().Be(0);
@@ -184,7 +185,7 @@ public sealed class FirstRunCoordinatorTests
     [Fact]
     public async Task PromptsOnBareFunc_WhenNoSubcommandGiven()
     {
-        // Bare `func` produces a "Required command was not provided" parse
+        // Bare `azfunc` produces a "Required command was not provided" parse
         // error and the resolver labels it "unknown", but it's the canonical
         // first-run trigger and must still prompt.
         _interaction.ConfirmResponse = false;
@@ -222,7 +223,7 @@ public sealed class FirstRunCoordinatorTests
         // After successful setup, short-circuit because the workload loader
         // snapshot is stale until the next process.
         result.Should().Be(0);
-        _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:", StringComparison.Ordinal) && l.Contains("Re-run `func start`"));
+        _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:", StringComparison.Ordinal) && l.Contains("Re-run `azfunc start`"));
         _interaction.ConfirmCalls.Should().Be(1);
         await _setupRunner.Received(1).RunAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<CancellationToken>());
         await _stateStore.Received(1).MarkCompleteAsync(Arg.Any<CancellationToken>());
@@ -288,7 +289,7 @@ public sealed class FirstRunCoordinatorTests
         int? result = await coordinator.EnsureFirstRunPromptedAsync(commandName, Parse(commandName), CancellationToken.None);
 
         result.Should().Be(0);
-        _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:", StringComparison.Ordinal) && l.Contains($"Re-run `func {commandName}`"));
+        _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:", StringComparison.Ordinal) && l.Contains($"Re-run `azfunc {commandName}`"));
         await _stateStore.Received(1).MarkCompleteAsync(Arg.Any<CancellationToken>());
     }
 
@@ -307,8 +308,8 @@ public sealed class FirstRunCoordinatorTests
         int? result = await coordinator.EnsureFirstRunPromptedAsync(commandName, Parse(string.Empty), CancellationToken.None);
 
         result.Should().Be(0);
-        _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:", StringComparison.Ordinal) && l.Contains("Run `func <command>`"));
-        _interaction.Lines.Should().NotContain(l => l.Contains($"Re-run `func {commandName}`"));
+        _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:", StringComparison.Ordinal) && l.Contains("Run `azfunc <command>`"));
+        _interaction.Lines.Should().NotContain(l => l.Contains($"Re-run `azfunc {commandName}`"));
         await _stateStore.Received(1).MarkCompleteAsync(Arg.Any<CancellationToken>());
     }
 
@@ -348,7 +349,7 @@ public sealed class FirstRunCoordinatorTests
         int? result = await coordinator.EnsureFirstRunPromptedAsync("start", Parse("start"), CancellationToken.None);
 
         result.Should().BeNull();
-        _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:", StringComparison.Ordinal) && l.Contains("`func setup`"));
+        _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:", StringComparison.Ordinal) && l.Contains("`azfunc setup`"));
         _interaction.ConfirmCalls.Should().Be(0);
         await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
@@ -362,7 +363,7 @@ public sealed class FirstRunCoordinatorTests
         int? result = await coordinator.EnsureFirstRunPromptedAsync("setup", Parse("setup"), CancellationToken.None);
 
         result.Should().BeNull();
-        _interaction.Lines.Should().NotContain(l => l.Contains("`func setup`"));
+        _interaction.Lines.Should().NotContain(l => l.Contains("`azfunc setup`"));
     }
 
     [Fact]
@@ -375,7 +376,7 @@ public sealed class FirstRunCoordinatorTests
         int? result = await coordinator.EnsureFirstRunPromptedAsync("start", Parse("start"), CancellationToken.None);
 
         result.Should().BeNull();
-        _interaction.Lines.Should().NotContain(l => l.Contains("`func setup`"));
+        _interaction.Lines.Should().NotContain(l => l.Contains("`azfunc setup`"));
     }
 
     private FirstRunCoordinator CreateCoordinator() => new(_interaction, _stateStore, _setupRunner, Options.Create(new WorkloadCatalogOptions()));

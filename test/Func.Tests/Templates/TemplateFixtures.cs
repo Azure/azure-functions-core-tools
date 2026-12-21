@@ -86,7 +86,7 @@ internal static class TemplateFixtures
                   "symbolInfo": {
                     "AuthorizationLevel": { "longName": "auth-level", "shortName": "a" }
                   },
-                  "usageExamples": [ "func new --auth-level anonymous" ]
+                  "usageExamples": [ "azfunc new --auth-level anonymous" ]
                 }
                 """),
             ("dotnetcli.host.json", """{"symbolInfo":{"AuthorizationLevel":{"longName":"dotnet-auth"}},"isHidden":true}"""));

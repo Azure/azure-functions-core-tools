@@ -25,7 +25,7 @@ public sealed class TemplaterFactoryTests : IDisposable
         }
         catch
         {
-            // best-effort cleanup of the temp func home
+            // best-effort cleanup of the temp CLI home
         }
     }
 

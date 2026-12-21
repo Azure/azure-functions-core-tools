@@ -10,7 +10,7 @@ using Azure.Functions.Cli.Workloads.Storage;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload uninstall &lt;packageId&gt; [--version &lt;v&gt;] [--all-versions] [--exact]</c>.
+/// <c>azfunc workload uninstall &lt;packageId&gt; [--version &lt;v&gt;] [--all-versions] [--exact]</c>.
 /// Removes one or all installed versions of a workload.
 /// </summary>
 internal sealed class WorkloadUninstallCommand : FuncCliCommand
@@ -180,7 +180,7 @@ internal sealed class WorkloadUninstallCommand : FuncCliCommand
         }
         else if (status == WorkloadPurgeStatus.Incomplete)
         {
-            _interaction.WriteError("Close processes using workloads or resolve the errors above, then retry 'func workload uninstall --all'.");
+            _interaction.WriteError($"Close processes using workloads or resolve the errors above, then retry '{Constants.CliName} workload uninstall --all'.");
             return 1;
         }
 

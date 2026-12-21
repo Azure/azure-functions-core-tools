@@ -14,7 +14,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload update [&lt;id&gt;]</c>. Moves the selected explicit or
+/// <c>azfunc workload update [&lt;id&gt;]</c>. Moves the selected explicit or
 /// logical ownership to the resolved package version. Pass <c>--all</c> to
 /// update every installed workload identity.
 /// </summary>

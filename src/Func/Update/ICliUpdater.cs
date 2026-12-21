@@ -4,7 +4,7 @@
 namespace Azure.Functions.Cli.Update;
 
 /// <summary>
-/// Downloads a func CLI release artifact from the CDN, installs it in place,
+/// Downloads an Azure Functions CLI release artifact from the CDN, installs it in place,
 /// and rolls back automatically on failure.
 /// </summary>
 internal interface ICliUpdater

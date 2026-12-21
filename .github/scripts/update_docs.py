@@ -21,17 +21,15 @@ import sys
 from pathlib import Path
 
 
-# Map command keys (from extract_commands.py) to doc section headers.
-# The doc uses "func <context> <name>" format, e.g., "func durable start-new".
+def format_command(context: str, name: str) -> str:
+    command = f"{context.lower()} {name}" if context else name
+    return f"azfunc {command}"
+
+
 def command_key_to_doc_heading(key: str) -> str:
-    """Convert a command key like 'Durable.start-new' to 'func durable start-new'."""
-    parts = key.split(".", 1)
-    if len(parts) == 2:
-        context, name = parts
-        if context:
-            return f"func {context.lower()} {name}"
-        return f"func {name}"
-    return f"func {key}"
+    """Convert a command key like 'Workload.install' to 'azfunc workload install'."""
+    context, separator, name = key.partition(".")
+    return format_command(context, name) if separator else format_command("", key)
 
 
 def find_command_section(lines: list[str], heading: str) -> tuple[int, int]:
@@ -120,10 +118,7 @@ def generate_new_command_section(cmd: dict) -> str:
     help_text = cmd.get("help_text", "")
     args = cmd.get("arguments", [])
 
-    if context:
-        full_cmd = f"func {context.lower()} {name}"
-    else:
-        full_cmd = f"func {name}"
+    full_cmd = format_command(context, name)
 
     section = f'\n## `{full_cmd}`\n\n'
     if help_text:
@@ -146,10 +141,7 @@ def generate_deprecation_notice(cmd: dict) -> str:
     """Generate a deprecation notice for a removed command."""
     name = cmd.get("name", "unknown")
     context = cmd.get("context", "")
-    if context:
-        full_cmd = f"func {context.lower()} {name}"
-    else:
-        full_cmd = f"func {name}"
+    full_cmd = format_command(context, name)
     return f'\n> [!NOTE]\n> The `{full_cmd}` command has been removed in this version.\n\n'
 
 

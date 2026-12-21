@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <Title>Extension Bundles</Title>
-    <Description>Azure Functions CLI extension bundle payload, delivered as a content workload for the func CLI.</Description>
+    <Description>Azure Functions CLI extension bundle payload, delivered as a content workload.</Description>
     <PackAsWorkload>true</PackAsWorkload>
     <WorkloadKind>content</WorkloadKind>
     <WorkloadAlias>bundles</WorkloadAlias>

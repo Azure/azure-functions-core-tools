@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Workloads;
 
@@ -68,8 +69,8 @@ internal sealed class InstalledProjectStackCatalog
         return installed.Where(Matches).ToList() switch
         {
             [var match] => match,
-            [] => throw new ProjectStackResolutionException($"{ProjectStackSettings.WorkerRuntimeSource} '{runtime}' does not match an installed stack's worker runtime. Run 'func workload search --stack' to find stack workloads."),
-            var matches => throw new ProjectStackResolutionException($"{ProjectStackSettings.WorkerRuntimeSource} '{runtime}' matches multiple stacks: {string.Join(", ", matches.Select(s => s.Descriptor.Identifier))}. Specify the matching CLI stack ID with 'func new app --stack <id>'."),
+            [] => throw new ProjectStackResolutionException($"{ProjectStackSettings.WorkerRuntimeSource} '{runtime}' does not match an installed stack's worker runtime. Run '{Constants.CliName} workload search --stack' to find stack workloads."),
+            var matches => throw new ProjectStackResolutionException($"{ProjectStackSettings.WorkerRuntimeSource} '{runtime}' matches multiple stacks: {string.Join(", ", matches.Select(s => s.Descriptor.Identifier))}. Specify the matching CLI stack ID with '{Constants.CliName} new app --stack <id>'."),
         };
     }
 
@@ -88,7 +89,7 @@ internal sealed class InstalledProjectStackCatalog
             string[] owners = [.. group.Select(p => p.PackageId).Distinct(StringComparer.OrdinalIgnoreCase)];
             if (owners.Length > 1)
             {
-                throw new ProjectStackResolutionException($"Multiple installed workloads claim the '{group.Key}' stack: {string.Join(", ", owners)}. Run 'func workload list' and uninstall the conflicting provider.");
+                throw new ProjectStackResolutionException($"Multiple installed workloads claim the '{group.Key}' stack: {string.Join(", ", owners)}. Run '{Constants.CliName} workload list' and uninstall the conflicting provider.");
             }
         }
 
@@ -113,7 +114,7 @@ internal sealed class InstalledProjectStackCatalog
             ValidateName(descriptor.DisplayName);
             if (!ids.Add(descriptor.Identifier))
             {
-                throw new ProjectStackResolutionException($"Multiple installed workloads claim the '{descriptor.Identifier}' stack. Run 'func workload list' and uninstall the conflicting provider.");
+                throw new ProjectStackResolutionException($"Multiple installed workloads claim the '{descriptor.Identifier}' stack. Run '{Constants.CliName} workload list' and uninstall the conflicting provider.");
             }
 
             if (stack.SupportedLanguages is not { Count: > 0 } languages)

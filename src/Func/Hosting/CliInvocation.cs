@@ -12,17 +12,17 @@ using Microsoft.Extensions.Hosting;
 namespace Azure.Functions.Cli.Hosting;
 
 /// <summary>
-/// Owns the host, command tree, and workload usage lease for one CLI invocation.
+/// Owns the services, parsed command, and workload usage lease selected for one CLI invocation.
 /// </summary>
 /// <remarks>
 /// The built-in command tree classifies the arguments. Workloads are activated under a shared usage lease only when the
 /// selected command needs them; the built-in host is disposed first, so at most one host is alive at a time.
 /// </remarks>
-internal sealed class CliInvocationHost : IDisposable
+internal sealed class CliInvocation : IDisposable
 {
     private readonly IDisposable? _workloadUsage;
 
-    private CliInvocationHost(IHost host, FuncRootCommand rootCommand, ParseResult parseResult, IDisposable? workloadUsage)
+    private CliInvocation(IHost host, FuncRootCommand rootCommand, ParseResult parseResult, IDisposable? workloadUsage)
     {
         Host = host;
         RootCommand = rootCommand;
@@ -44,7 +44,7 @@ internal sealed class CliInvocationHost : IDisposable
     /// the command's output contract.</param>
     /// <exception cref="GracefulException">Workload admission failed, or workload activation changed the selected command
     /// to one that must run without workloads.</exception>
-    public static async Task<CliInvocationHost> CreateAsync(IInteractionService interaction, ConsoleInterruptCoordinator? interrupts,
+    public static async Task<CliInvocation> CreateAsync(IInteractionService interaction, ConsoleInterruptCoordinator? interrupts,
         WorkloadPathsOptions paths, string[] arguments, Action<FuncRootCommand, ParseResult> onBuiltInParse, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(interaction);

@@ -93,7 +93,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
             || GetString(section, CliConfigurationNames.StackLanguageKey) is not null)
         {
             throw new ProjectStackConfigurationException(
-                $"Project config '{path}' changed before its language could be completed. Re-run 'func new app'.");
+                $"Project config '{path}' changed before its language could be completed. Re-run '{Constants.CliName} new app'.");
         }
 
         SetProperty(section, CliConfigurationNames.StackLanguageKey, JsonValue.Create(supported.LanguageIdentifier));

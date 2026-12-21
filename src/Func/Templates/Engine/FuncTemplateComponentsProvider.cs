@@ -10,7 +10,7 @@ using Microsoft.TemplateEngine.Edge.Installers.NuGet;
 namespace Azure.Functions.Cli.Templates.Engine;
 
 /// <summary>
-/// Provides func-owned TemplateEngine components.
+/// Provides CLI-owned TemplateEngine components.
 /// </summary>
 /// <param name="components">The core CLI component registrations.</param>
 /// <param name="workloadComponents">The components registered by workloads.</param>

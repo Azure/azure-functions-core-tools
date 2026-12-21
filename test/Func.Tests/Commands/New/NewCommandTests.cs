@@ -87,9 +87,9 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(0);
         _interaction.AllOutput.Should()
-            .Contain("func new <command> [arguments] [options]")
-            .And.Contain("func new <template> [options]")
-            .And.NotContain("func new [template] <command>");
+            .Contain("azfunc new <command> [arguments] [options]")
+            .And.Contain("azfunc new <template> [options]")
+            .And.NotContain("azfunc new [template] <command>");
     }
 
     [Theory]
@@ -277,7 +277,7 @@ public sealed class NewCommandTests : IDisposable
             shortName: shortName, authLevelChoices: ["Anonymous", "Function"],
             postActionId: _postActionId,
             hostJson: """
-            {"symbolInfo":{"AuthLevel":{"longName":"auth-level","shortName":"a"}},"usageExamples":["func new http --auth-level Anonymous"]}
+            {"symbolInfo":{"AuthLevel":{"longName":"auth-level","shortName":"a"}},"usageExamples":["azfunc new http --auth-level Anonymous"]}
             """);
         await InstallAsync();
         ResolveProject();
@@ -289,7 +289,7 @@ public sealed class NewCommandTests : IDisposable
         exitCode.Should().Be(0, _interaction.AllOutput);
         _interaction.AllOutput.Should().Contain("HTTP trigger").And.Contain("Template Options").And.Contain("--auth-level")
             .And.Contain("Choices: Anonymous, Function. Default: Function.")
-            .And.Contain("Examples").And.Contain("func new http --auth-level Anonymous").And.NotContain("<command>");
+            .And.Contain("Examples").And.Contain("azfunc new http --auth-level Anonymous").And.NotContain("<command>");
         Directory.Exists(destination).Should().BeFalse();
         AssertOnlyProjectConfig();
     }
@@ -323,7 +323,7 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            $"ERROR: No installed template has the name or identity '{reference}' for the project language 'C#'. Run 'func new list' to find installed templates.");
+            $"ERROR: No installed template has the name or identity '{reference}' for the project language 'C#'. Run 'azfunc new list' to find installed templates.");
         AssertOnlyProjectConfig();
     }
 
@@ -352,7 +352,7 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal($"ERROR: Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "
-            + "Run 'func new app' in the project directory first to create a function.");
+            + "Run 'azfunc new app' in the project directory first to create a function.");
         await _projectResolver.DidNotReceiveWithAnyArgs()
             .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         Directory.Exists(missing).Should().BeFalse();
@@ -407,7 +407,7 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            $"ERROR: No installed template has the name or identity '{reference}' for the project language 'C#'. Run 'func new list' to find installed templates.");
+            $"ERROR: No installed template has the name or identity '{reference}' for the project language 'C#'. Run 'azfunc new list' to find installed templates.");
         AssertOnlyProjectConfig();
     }
 
@@ -440,7 +440,7 @@ public sealed class NewCommandTests : IDisposable
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
             "ERROR: A named template cannot be applied to an existing project. Use --output <empty-directory> to create a fresh project, "
-                + "or run 'func new app' to adopt or repair an eligible project.");
+                + "or run 'azfunc new app' to adopt or repair an eligible project.");
         AssertOnlyProjectConfig();
     }
 
@@ -540,7 +540,7 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         interaction.Lines.Should().Equal($"ERROR: Unrecognized option '{option}'. Specify the template before template options, "
-            + "or run 'func new list' to find installed templates.");
+            + "or run 'azfunc new list' to find installed templates.");
         AssertOnlyProjectConfig();
     }
 
@@ -573,7 +573,7 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            $"ERROR: No installed template has the name or identity '{reference}' for the project language 'C#'. Run 'func new list' to find installed templates.");
+            $"ERROR: No installed template has the name or identity '{reference}' for the project language 'C#'. Run 'azfunc new list' to find installed templates.");
         AssertOnlyProjectConfig();
     }
 
@@ -595,7 +595,7 @@ public sealed class NewCommandTests : IDisposable
             "TABLE: [Language, Name, Type, Identity]",
             "  ROW: [C#, http, item, Azure.Functions.Cli.Func.Tests.B]",
             "  ROW: [C#, HTTP trigger, item, Azure.Functions.Cli.Func.Tests.A]",
-            "HINT: Tip: copy an identity from the Identity column and run `func new \"<identity>\"`.");
+            "HINT: Tip: copy an identity from the Identity column and run `azfunc new \"<identity>\"`.");
         AssertOnlyProjectConfig();
 
         int selectedExitCode = await RunTemplateAsync(CreateCommand(), "Azure.Functions.Cli.Func.Tests.A", "--name", "Orders");
@@ -679,7 +679,7 @@ public sealed class NewCommandTests : IDisposable
             "TABLE: [Language, Name, Type, Identity]",
             "  ROW: [C#, HTTP trigger, item, Func.Tests.A]",
             "  ROW: [C#, Other HTTP, item, Func.Tests.B]",
-            "HINT: Tip: copy an identity from the Identity column and run `func new \"<identity>\"`.");
+            "HINT: Tip: copy an identity from the Identity column and run `azfunc new \"<identity>\"`.");
         AssertOnlyProjectConfig();
     }
 
@@ -733,8 +733,8 @@ public sealed class NewCommandTests : IDisposable
             interaction.AllOutput.Should().Contain("Multiple templates match 'http'");
         }
         interaction.AllOutput.Should().Contain(interactive
-            ? "Tip: run 'func new details <template>' to see full template identities."
-            : "Tip: copy an identity from the Identity column and run `func new \"<identity>\"`.");
+            ? "Tip: run 'azfunc new details <template>' to see full template identities."
+            : "Tip: copy an identity from the Identity column and run `azfunc new \"<identity>\"`.");
         File.Exists(Path.Combine(_project, "Orders.cs")).Should().Be(interactive);
     }
 
@@ -767,8 +767,8 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         interaction.Lines.Should().Equal(create
-            ? "ERROR: Specify a template name after 'func new create'. Run 'func new list' to find installed templates."
-            : "ERROR: Specify a template name after 'func new'. Run 'func new list' to find installed templates.");
+            ? "ERROR: Specify a template name after 'azfunc new create'. Run 'azfunc new list' to find installed templates."
+            : "ERROR: Specify a template name after 'azfunc new'. Run 'azfunc new list' to find installed templates.");
         await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         templaterFactory.DidNotReceiveWithAnyArgs().Create(default!);
     }
@@ -795,8 +795,8 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         interaction.Lines.Should().Equal(create
-            ? "ERROR: Specify a template name after 'func new create'. Run 'func new list' to find installed templates."
-            : "ERROR: Specify a template name after 'func new'. Run 'func new list' to find installed templates.");
+            ? "ERROR: Specify a template name after 'azfunc new create'. Run 'azfunc new list' to find installed templates."
+            : "ERROR: Specify a template name after 'azfunc new'. Run 'azfunc new list' to find installed templates.");
         await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         templaterFactory.DidNotReceiveWithAnyArgs().Create(default!);
         if (existingProject)
@@ -1001,7 +1001,7 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders", "--auth-level", "--force=garbage");
 
         exitCode.Should().Be(1);
-        _interaction.Lines.Should().Equal("ERROR: The '--force' option of 'func new' is reserved for future use.");
+        _interaction.Lines.Should().Equal("ERROR: The '--force' option of 'azfunc new' is reserved for future use.");
         File.ReadAllText(file).Should().Be("existing");
     }
 
@@ -1265,7 +1265,7 @@ public sealed class NewCommandTests : IDisposable
         interaction.Lines.Should().NotContain(line => line.StartsWith("CONFIRM:", StringComparison.Ordinal));
         await processor.DidNotReceiveWithAnyArgs().ProcessAsync(default!, TestContext.Current.CancellationToken);
 
-        // As with func init, the declined script leaves its manual instructions and the command still succeeds.
+        // As with azfunc new app, the declined script leaves its manual instructions and the command still succeeds.
         exitCode.Should().Be(0, interaction.AllOutput);
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
         interaction.Lines.Should().NotContain(line => line.StartsWith("ERROR:", StringComparison.Ordinal))
@@ -1340,7 +1340,7 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         interaction.AllOutput.Should().Contain(detected is null ? "NotEvaluated" : "Restricted")
-            .And.Contain("programmingModel").And.NotContain("Run 'func new app'");
+            .And.Contain("programmingModel").And.NotContain("Run 'azfunc new app'");
         Directory.GetFiles(_project, "*", SearchOption.AllDirectories).Should().BeEquivalentTo(before.Keys);
         foreach ((string path, byte[] bytes) in before)
         {

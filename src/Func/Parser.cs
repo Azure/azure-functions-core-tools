@@ -105,8 +105,8 @@ internal static class Parser
     }
 
     /// <summary>
-    /// Re-parses <c>func new</c> because System.CommandLine does not yet know per-template options and may mistake
-    /// <c>list</c> in <c>func new http --auth-level list</c> for the <c>list</c> subcommand.
+    /// Re-parses <c>azfunc new</c> because System.CommandLine does not yet know per-template options and may mistake
+    /// <c>list</c> in <c>azfunc new http --auth-level list</c> for the <c>list</c> subcommand.
     /// </summary>
     private static ParseResult ReparseNewTemplateRoute(
         RootCommand rootCommand,
@@ -252,9 +252,9 @@ internal static class Parser
                     .Select(c => $"'{c.Workload.PackageId}'")
                     .Distinct(StringComparer.Ordinal));
                 interaction.WriteWarning(
-                    $"Workloads {workloadList} all registered top-level command '{command.Name}'. " +
-                    "All conflicting registrations were skipped. " +
-                    "Run `func workload uninstall <name>` to keep one.");
+                    $"Workloads {workloadList} all registered top-level command '{command.Name}'. "
+                    + "All conflicting registrations were skipped. "
+                    + $"Run `{Constants.CliName} workload uninstall <name>` to keep one.");
                 continue;
             }
 

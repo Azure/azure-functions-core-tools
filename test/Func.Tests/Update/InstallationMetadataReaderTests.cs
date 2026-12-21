@@ -52,11 +52,11 @@ public sealed class InstallationMetadataReaderTests
     public async Task ReadAsync_ProcessPathIsSymlink_ReadsMetadataNextToLinkTarget()
     {
         // Arrange
-        string linkPath = Path.GetFullPath(Path.Combine("fake", "links", "func.exe"));
-        string targetDirectory = Path.GetFullPath(Path.Combine("fake", "packages", "func"));
+        string linkPath = Path.GetFullPath(Path.Combine("fake", "links", "azfunc.exe"));
+        string targetDirectory = Path.GetFullPath(Path.Combine("fake", "packages", "azfunc"));
         string targetMetadataPath = Path.Combine(targetDirectory, InstallationMetadataReader.MetadataFileName);
         (InstallationMetadataReader reader, IFileSystem fileSystem) = CreateReader(linkPath);
-        string targetPath = Path.Combine(targetDirectory, "func.exe");
+        string targetPath = Path.Combine(targetDirectory, "azfunc.exe");
         fileSystem.ResolveFinalLinkTarget(linkPath).Returns(targetPath);
         fileSystem.OpenReadIfExists(targetMetadataPath)
             .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(ValidJson("external"))));
@@ -75,7 +75,7 @@ public sealed class InstallationMetadataReaderTests
     public async Task ReadAsync_ProcessPathLinkCannotBeResolved_PropagatesIOException()
     {
         // Arrange
-        string linkPath = Path.GetFullPath(Path.Combine("fake", "links", "func.exe"));
+        string linkPath = Path.GetFullPath(Path.Combine("fake", "links", "azfunc.exe"));
         (InstallationMetadataReader reader, IFileSystem fileSystem) = CreateReader(linkPath);
         fileSystem.ResolveFinalLinkTarget(linkPath).Returns<string?>(_ => throw new IOException("broken link"));
 
@@ -89,7 +89,7 @@ public sealed class InstallationMetadataReaderTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("func.exe")]
+    [InlineData("azfunc.exe")]
     public async Task ReadAsync_ProcessPathNotFullyQualified_ReadsFromApplicationBaseDirectory(string processPath)
     {
         // Arrange
@@ -143,7 +143,7 @@ public sealed class InstallationMetadataReaderTests
         InstallationMetadata metadata = await reader.ReadAsync(CancellationToken.None);
 
         // Assert
-        metadata.Should().Be(new InstallationMetadata(InstallationUpdatePolicy.InPlace, Path.Combine(_baseDirectory, "func.exe")));
+        metadata.Should().Be(new InstallationMetadata(InstallationUpdatePolicy.InPlace, Path.Combine(_baseDirectory, "azfunc.exe")));
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public sealed class InstallationMetadataReaderTests
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
-    [InlineData("func")]
+    [InlineData("azfunc")]
     public async Task ReadAsync_InvalidApplicationBaseDirectory_ThrowsInvalidOperationException(string baseDirectory)
     {
         // Arrange
@@ -345,7 +345,7 @@ public sealed class InstallationMetadataReaderTests
             Options.Create(new CliEnvironmentOptions
             {
                 BaseDirectory = _baseDirectory,
-                ProcessPath = processPath ?? Path.Combine(_baseDirectory, "func.exe"),
+                ProcessPath = processPath ?? Path.Combine(_baseDirectory, "azfunc.exe"),
             }));
         return (reader, fileSystem);
     }

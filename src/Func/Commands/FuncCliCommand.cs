@@ -10,7 +10,7 @@ using Azure.Functions.Cli.Projects;
 namespace Azure.Functions.Cli.Commands;
 
 /// <summary>
-/// Base class for all func CLI commands. Commands inherit from System.CommandLine.Command
+/// Base class for all Azure Functions CLI commands. Commands inherit from System.CommandLine.Command
 /// and implement ExecuteAsync for their business logic. Follows the Aspire CLI pattern
 /// where the command IS the System.CommandLine Command (no separate definition + handler).
 ///
@@ -39,8 +39,8 @@ internal abstract class FuncCliCommand : Command
 
     /// <summary>
     /// Optional one-line tip appended to <c>--help</c> output as a "Tips"
-    /// section. Use for cross-command discovery (e.g. pointing <c>func init</c>
-    /// at <c>func workload search</c>). Return <see langword="null"/> to omit
+    /// section. Use for cross-command discovery (e.g. pointing <c>azfunc new app</c>
+    /// at <c>azfunc workload search</c>). Return <see langword="null"/> to omit
     /// the section.
     /// </summary>
     protected virtual string? HelpFooterHint => null;

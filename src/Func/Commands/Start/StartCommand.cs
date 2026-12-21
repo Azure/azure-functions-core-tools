@@ -23,8 +23,8 @@ using Microsoft.Extensions.Options;
 namespace Azure.Functions.Cli.Commands;
 
 /// <summary>
-/// Launches the Azure Functions host runtime via 'func run' (also aliased
-/// as 'func start' for backward compatibility).
+/// Launches the Azure Functions host runtime via 'azfunc run' (also aliased
+/// as 'azfunc start' for backward compatibility).
 /// </summary>
 internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 {
@@ -371,7 +371,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
     private static string BuildAzuriteResetGuidance(AzuriteManagedPaths paths)
         => $"Managed Azurite returned a 500 (Internal Server Error), which usually means its data directory is "
-            + $"corrupted or in a bad state. Delete '{paths.DataDirectory}' to reset Azurite, then run 'func run' again. "
+            + $"corrupted or in a bad state. Delete '{paths.DataDirectory}' to reset Azurite, then run '{Constants.CliName} run' again. "
             + $"Azurite debug log: '{paths.LogFilePath}'.";
 
     private static string BuildHostFailureMessage(HostLogEntry failure)

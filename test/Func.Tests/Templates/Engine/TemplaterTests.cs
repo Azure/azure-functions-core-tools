@@ -469,7 +469,7 @@ public sealed class TemplaterTests : IDisposable
                 .Which.HostData.Should().NotBeNullOrWhiteSpace();
             item.HostData.SymbolInfo["AuthorizationLevel"].LongName.Should().Be("auth-level");
             item.HostData.SymbolInfo["AuthorizationLevel"].ShortName.Should().Be("a");
-            item.HostData.UsageExamples.Should().Equal("func new --auth-level anonymous");
+            item.HostData.UsageExamples.Should().Equal("azfunc new --auth-level anonymous");
             item.HostData.IsHidden.Should().BeFalse();
             result.Templates.Single(template => template.Identity == TemplateFixtures.ProjectTemplateIdentity)
                 .HostData.SymbolInfo.Should().BeEmpty();

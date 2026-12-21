@@ -24,17 +24,17 @@ Built-in profiles are named after SKUs (e.g., `flex`, `windows-consumption`), bu
 
 - **Custom profiles**: Teams can define profiles that pin host versions, use preview channels, or enforce organizational constraints — without waiting for a registry update.
 - **Dynamic resolution**: Instead of a static SKU → exact-version lookup, the CLI resolves the best available host version within a profile's version range from installed workloads.
-- **Cross-flow reuse**: The same profile informs `func start` (which host to launch), `func pack` (validate compatibility), and potentially `func deploy` (warn on mismatches).
+- **Cross-flow reuse**: The same profile informs `azfunc start` (which host to launch), `azfunc pack` (validate compatibility), and potentially `azfunc deploy` (warn on mismatches).
 - **Composability**: Custom profiles can extend built-in profiles, overriding only what differs.
 
 ---
 
 ## 3. Goals
 
-1. **Environment alignment**: `func start --profile <name>` launches a host version matching the constraints of the target environment, so local behavior matches cloud behavior at the host-version level.
+1. **Environment alignment**: `azfunc start --profile <name>` launches a host version matching the constraints of the target environment, so local behavior matches cloud behavior at the host-version level.
 2. **Side-by-side execution**: Developers can run two different profiles simultaneously on different ports for comparison testing.
 3. **Extension bundle constraining**: The extension bundle version resolved locally is constrained by the intersection of the project's `host.json` range and the profile's bundle range.
-4. **Automatic resolution**: When a project declares its target profile(s), `func start` uses the correct host version without manual intervention.
+4. **Automatic resolution**: When a project declares its target profile(s), `azfunc start` uses the correct host version without manual intervention.
 5. **Custom profiles**: Developers and teams can define custom profiles that extend built-in profiles to pin versions, test preview channels, or enforce organizational standards.
 6. **Integrate with Workloads**: Profile resolution builds on the Workloads model (§4.6 of the Workloads Spec) where the host runtime is a separately-versioned workload.
 7. **Offline-capable**: Profile resolution degrades gracefully when network is unavailable, using cached or bundled profile data.
@@ -107,7 +107,7 @@ The registry uses a `$schema` URI for self-description and versioning, following
 }
 ```
 
-The `$schema` URI encodes the version (`v1`). When the schema evolves in a breaking way, a new URI is published (`v2`). The CLI checks the URI against its supported set — an unrecognized schema triggers: `"Profile registry requires a newer CLI. Run: func upgrade"`
+The `$schema` URI encodes the version (`v1`). When the schema evolves in a breaking way, a new URI is published (`v2`). The CLI checks the URI against its supported set — an unrecognized schema triggers: `"Profile registry requires a newer CLI. Run: azfunc update"`
 
 Unknown fields within a supported schema version are ignored (forward-compatible additive changes do not require a new schema version).
 
@@ -376,7 +376,7 @@ Resolved "staging":
 ### 9.1 Resolution Flow
 
 ```
-func start --profile flex
+azfunc start --profile flex
     │
     ├─ Resolve profile (§6.5 name resolution)
     ├─ Resolve inheritance chain (§8)
@@ -397,7 +397,7 @@ func start --profile flex
 The `--host-version` flag (from Workloads spec §4.6) bypasses profile resolution entirely:
 
 ```bash
-func start --host-version 4.1045.200
+azfunc start --host-version 4.1045.200
 ```
 
 The CLI emits a diagnostic note:
@@ -426,7 +426,7 @@ When no profile is specified via flag or project config:
   ```
   Warning: No profile configured. Using latest installed host (4.1048.100).
   To match a specific Azure environment, configure a target profile with:
-    func profile set flex
+    azfunc profile set flex
   ```
 - The warning is suppressed once `.func/config.json` exists — the project has made an explicit choice.
 
@@ -465,7 +465,7 @@ Update host.json or target a different profile.
 
 ### 10.3 Cross-Flow Reuse
 
-`func pack` performs the same intersection check at packaging time. If the app's `host.json` bundle range is incompatible with the project's declared profile, `func pack` warns before the developer deploys.
+`azfunc pack` performs the same intersection check at packaging time. If the app's `host.json` bundle range is incompatible with the project's declared profile, `azfunc pack` warns before the developer deploys.
 
 ### 10.4 No Profile Active
 
@@ -479,10 +479,10 @@ When no profile is active (backward-compat mode), no bundle constraint is applie
 
 ```bash
 # Terminal 1
-func start --profile flex --port 7071
+azfunc start --profile flex --port 7071
 
 # Terminal 2
-func start --profile windows-consumption --port 7072
+azfunc start --profile windows-consumption --port 7072
 ```
 
 Each invocation independently resolves its profile, ensures the appropriate host workload is installed, and launches a separate host process.
@@ -513,14 +513,14 @@ Functions:
 ### 12.1 Commands
 
 ```bash
-func profile list                                # List all available profiles (built-in + user + project)
-func profile list --source built-in              # Filter to built-in profiles only
-func profile list --source user                  # Filter to user-level profiles only
-func profile list --source project               # Filter to project-level profiles only
-func profile list --source built-in,project      # Combine sources (comma-separated)
-func profile list --format json                  # Machine-readable output
-func profile show flex                           # Detailed view of a specific profile (resolved)
-func profile show staging --raw                  # Show without inheritance resolution
+azfunc profile list                                # List all available profiles (built-in + user + project)
+azfunc profile list --source built-in              # Filter to built-in profiles only
+azfunc profile list --source user                  # Filter to user-level profiles only
+azfunc profile list --source project               # Filter to project-level profiles only
+azfunc profile list --source built-in,project      # Combine sources (comma-separated)
+azfunc profile list --format json                  # Machine-readable output
+azfunc profile show flex                           # Detailed view of a specific profile (resolved)
+azfunc profile show staging --raw                  # Show without inheritance resolution
 ```
 
 ### 12.2 Output
@@ -564,8 +564,8 @@ Highest installed version in range → 4.1048.100
 When no installed workload satisfies the profile's version range:
 
 - **Interactive**: `"No installed host matches profile 'flex' [4.1048.0, 4.1049.0). Install latest? [Y/n]"`
-- **Non-interactive/CI**: Error with install command: `"Run: func workload install host --version 4.1048.100"`
-- **Offline**: Error: `"No installed host matches profile 'flex'. Pre-install with: func workload install host --version 4.1048.100"`
+- **Non-interactive/CI**: Error with install command: `"Run: azfunc workload install host --version 4.1048.100"`
+- **Offline**: Error: `"No installed host matches profile 'flex'. Pre-install with: azfunc workload install host --version 4.1048.100"`
 
 ### 13.3 Precedence with Workloads Spec
 
@@ -584,7 +584,7 @@ When a profile is active, "latest installed" is replaced by "highest installed w
 ### 14.1 Fetch Strategy
 
 ```
-func start --profile flex
+azfunc start --profile flex
     │
     ├─ Fetch remote profile registry
     │   ├─ Success → validate checksum, persist to cache
@@ -601,7 +601,7 @@ func start --profile flex
 ### 14.2 `--offline` Flag
 
 ```bash
-func start --profile flex --offline
+azfunc start --profile flex --offline
 ```
 
 Skips all network attempts. Uses cached registry (or bundled fallback) and installed host workloads only. Errors if no installed workload satisfies the profile.
@@ -634,7 +634,7 @@ Skips all network attempts. Uses cached registry (or bundled fallback) and insta
 
 ### 15.1 Startup Diagnostics
 
-Every `func start` with a profile prints:
+Every `azfunc start` with a profile prints:
 
 ```
 Profile:           flex (built-in, from project config)
@@ -669,11 +669,11 @@ See: https://aka.ms/func-linux-consumption-deprecation
 
 | Scenario | Behavior |
 |----------|----------|
-| Unknown profile name | Error listing available profiles. Suggest `func profile list`. |
+| Unknown profile name | Error listing available profiles. Suggest `azfunc profile list`. |
 | Profile fetch fails, no cache | Use bundled fallback. Warn that versions may be stale. |
 | No installed host satisfies profile range | Auto-install prompt (interactive) or error with install command (CI). |
 | Host workload download fails midway | Atomic install: incomplete downloads are cleaned up. No partial state. |
-| Concurrent `func start` for same profile | Cross-process locking on the workload install directory (per Workloads spec §4.1). |
+| Concurrent `azfunc start` for same profile | Cross-process locking on the workload install directory (per Workloads spec §4.1). |
 | Bundle range intersection is empty | Error explaining the conflict between `host.json` and profile constraint. |
 | `--profile` + `--host-version` both specified | Error: mutually exclusive flags. |
 | Deprecated profile | Warn on every startup; do not block. |
@@ -698,13 +698,13 @@ See: https://aka.ms/func-linux-consumption-deprecation
    - **Resolved**: One workload ID (`host`) with semver versions. The profile's version range constrains which versions are valid. Major version boundaries are handled naturally by version range expressions (e.g., `[4.0.0, 5.0.0)`).
 
 4. **~~Pre-caching for CI/offline:~~**
-   - **Resolved**: `func profile install <name>` resolves the profile and installs all required dependencies (host workload + extension bundle). `func profile install` (no argument) installs dependencies for all profiles declared in `.func/config.json`. This is the recommended CI step for ensuring offline readiness.
+   - **Resolved**: `azfunc profile install <name>` resolves the profile and installs all required dependencies (host workload + extension bundle). `azfunc profile install` (no argument) installs dependencies for all profiles declared in `.func/config.json`. This is the recommended CI step for ensuring offline readiness.
 
 5. **~~Registry schema versioning~~** *(resolved)*
    - All JSON documents in this design use `$schema` URIs for self-description and versioning, following the pattern established by Azure Resource Manager templates (e.g., `"$schema": "https://aka.ms/func-profiles/v1/schema.json"`).
    - The version is encoded in the URI path (`v1`, `v2`). Breaking changes produce a new URI.
    - Unknown fields within a supported schema version are ignored (additive changes do not require a new schema version).
-   - Unrecognized `$schema` URI → error: `"Profile registry requires a newer CLI. Run: func upgrade"`
+   - Unrecognized `$schema` URI → error: `"Profile registry requires a newer CLI. Run: azfunc update"`
    - Applies to: registry (`func-profiles`), custom profiles (`func-custom-profiles`), and project config (`func-config`).
 
 6. **~~Feature catalog~~** *(resolved)*
@@ -730,13 +730,13 @@ This design introduces features and improvements compared to the SKU-centric app
 | **Features** | Not modeled | Boolean host configuration directives | CLI configures the host to match target environment capabilities |
 | **Bundle constraining** | `maxVersion` cap applied on top of `host.json` | Intersection of two version ranges (`host.json` ∩ profile) | Cleaner semantics; both constraints are expressed the same way |
 | **Project configuration** | `local.settings.json` `TargetSku` field (gitignored) | `.func/config.json` with declared profiles + default (git-tracked) | Team shares target config via source control; supports multi-target |
-| **Multi-target** | One SKU at a time | Project declares multiple profiles | `func pack` validates against all declared targets; `func profile install` pre-caches all in one step; team intent is captured in source control |
+| **Multi-target** | One SKU at a time | Project declares multiple profiles | `azfunc pack` validates against all declared targets; `azfunc profile install` pre-caches all in one step; team intent is captured in source control |
 | **Profile sources** | Single: built-in registry | Three layers: built-in → user-level → project-level | Flexible layering for different use cases |
 | **Schema versioning** | Integer `schemaVersion` field | `$schema` URI with version in path | Self-describing documents; editor IntelliSense; ARM template alignment |
 | **Integrity** | Inline `checksum` field (circular) | Detached `.sha256` file | Avoids validating a hash that's inside the payload it protects |
 | **Deprecation guidance** | Hardcoded alternative profiles in CLI output | `deprecationUrl` links to online documentation | Docs own migration guidance; CLI stays simple |
-| **Default behavior** | Implicit default to a specific SKU | No default; warn and suggest `func profile set` | Avoids locking in a default that becomes a breaking change |
-| **Pre-caching** | Not addressed | `func profile install [<name>]` | CI-friendly; installs host + bundle for all declared profiles |
-| **Cross-flow reuse** | `func start` only | Profiles inform `func start`, `func pack`, and potentially `func deploy` | Catch incompatibilities at packaging time, before deployment |
-| **CLI commands** | `func sku list`, `--sku` flag | `func profile list/show/install/set`, `--profile` flag | Richer management surface; profile is a first-class concept |
+| **Default behavior** | Implicit default to a specific SKU | No default; warn and suggest `azfunc profile set` | Avoids locking in a default that becomes a breaking change |
+| **Pre-caching** | Not addressed | `azfunc profile install [<name>]` | CI-friendly; installs host + bundle for all declared profiles |
+| **Cross-flow reuse** | `azfunc start` only | Profiles inform `azfunc start`, `azfunc pack`, and potentially `azfunc deploy` | Catch incompatibilities at packaging time, before deployment |
+| **CLI commands** | `func sku list`, `--sku` flag | `azfunc profile list/show/install/set`, `--profile` flag | Richer management surface; profile is a first-class concept |
 | **In-process .NET** | Modeled as a profile feature | CLI-level pre-launch constraint, independent of profiles | Cleaner separation: v5 CLI doesn't support in-process at all |

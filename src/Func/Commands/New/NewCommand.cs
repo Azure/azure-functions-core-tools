@@ -2,13 +2,14 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
 
 namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
-/// Parent <c>func new</c> command. Subcommands create projects and manage templates; <c>func new &lt;template&gt;</c>
+/// Parent <c>azfunc new</c> command. Subcommands create projects and manage templates; <c>azfunc new &lt;template&gt;</c>
 /// delegates to <see cref="NewCreateCommand"/>.
 /// </summary>
 /// <remarks>
@@ -57,7 +58,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     public new Argument<string?> TemplateArgument => _options.TemplateArgument;
 
     protected override string HelpFooterHint =>
-        "Run `func new list` to browse installed templates or `func new <template> --help` to see template options.";
+        $"Run `{Constants.CliName} new list` to browse installed templates or `{Constants.CliName} new <template> --help` to see template options.";
 
     internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
     {
@@ -93,7 +94,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     {
         if (HasReservedForceOption(parseResult))
         {
-            _interaction.WriteError("The '--force' option of 'func new' is reserved for future use.");
+            _interaction.WriteError($"The '--force' option of '{Constants.CliName} new' is reserved for future use.");
             return 1;
         }
 

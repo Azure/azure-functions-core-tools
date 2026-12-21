@@ -73,7 +73,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         result.EvaluationStatus.Should().Be(expected);
         if (stack is null)
         {
-            result.CallToAction.Should().Be("Run 'func new app' first.");
+            result.CallToAction.Should().Be("Run 'azfunc new app' first.");
         }
         else if (key is null)
         {

@@ -35,7 +35,7 @@ internal sealed class WorkloadUsageLock(IWorkloadPaths paths)
         catch (IOException ex) when (FileContention.IsHeldByAnotherHandle(ex))
         {
             throw new WorkloadBusyException(exclusive
-                ? "Close other Azure Functions CLI sessions and processes using installed workloads, then retry 'func workload uninstall --all'."
+                ? $"Close other Azure Functions CLI sessions and processes using installed workloads, then retry '{Common.Constants.CliName} workload uninstall --all'."
                 : "Another Azure Functions CLI process is purging workloads. Wait for it to finish, then retry.", ex);
         }
         catch (Exception ex) when (!exclusive && ex is IOException or UnauthorizedAccessException && !File.Exists(lockPath))

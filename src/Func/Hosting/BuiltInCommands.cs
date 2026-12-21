@@ -29,7 +29,7 @@ internal static class BuiltInCommands
         services.AddSingleton<ICliVersionProvider, AssemblyCliVersionProvider>();
         services.AddSingleton<IWorkloadHintRenderer, WorkloadHintRenderer>();
 
-        // VersionCommand is also resolved by Parser to wire `func` (no args)
+        // VersionCommand is also resolved by Parser to wire `azfunc` (no args)
         // to detailed-version output, so register the concrete type and
         // surface it as a top-level FuncCliCommand.
         services.AddSingleton<VersionCommand>();

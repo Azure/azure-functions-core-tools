@@ -8,7 +8,7 @@ namespace Azure.Functions.Cli.Commands.Workload;
 /// <summary>
 /// Renders a workload as a definition-list "card": a heading line followed
 /// by aligned label/value rows and a full-width description block. Shared
-/// between <c>func workload search</c> and <c>func workload list --verbose</c>
+/// between <c>azfunc workload search</c> and <c>azfunc workload list --verbose</c>
 /// so both commands present the same card shape and theme palette (labels
 /// in the command accent colour, values muted).
 /// </summary>

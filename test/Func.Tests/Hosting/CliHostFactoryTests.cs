@@ -188,14 +188,14 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
-    public async Task CliInvocationHost_PurgeWithInstalledWorkloads_RunsWithoutActivationOrLease()
+    public async Task CliInvocation_PurgeWithInstalledWorkloads_RunsWithoutActivationOrLease()
     {
         const string PackageId = "withcommand.fixture";
         CancellationToken token = TestContext.Current.CancellationToken;
         await StageWorkloadAsync(PackageId, CommandWorkloadType, stack: null, token);
         var paths = new WorkloadPathsOptions(_home);
 
-        using CliInvocationHost invocation = await CliInvocationHost.CreateAsync(new TestInteractionService(), interrupts: null, paths,
+        using CliInvocation invocation = await CliInvocation.CreateAsync(new TestInteractionService(), interrupts: null, paths,
             ["workload", "uninstall", "--all", "--yes"], (_, _) => { }, token);
 
         invocation.Host.Services.GetServices<WorkloadInfo>().Should().BeEmpty("purge must never load the payloads it deletes");
@@ -204,7 +204,7 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
-    public async Task CliInvocationHost_WorkloadCommand_ActivatesUnderSharedLease()
+    public async Task CliInvocation_WorkloadCommand_ActivatesUnderSharedLease()
     {
         const string PackageId = "withcommand.fixture";
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -212,7 +212,7 @@ public sealed class CliHostFactoryTests : IDisposable
         var paths = new WorkloadPathsOptions(_home);
         List<Type> builtInCommands = [];
 
-        using CliInvocationHost invocation = await CliInvocationHost.CreateAsync(new TestInteractionService(), interrupts: null, paths,
+        using CliInvocation invocation = await CliInvocation.CreateAsync(new TestInteractionService(), interrupts: null, paths,
             ["hello-from-workload"], (_, parse) => builtInCommands.Add(parse.CommandResult.Command.GetType()), token);
 
         builtInCommands.Should().Equal(typeof(FuncRootCommand));
@@ -223,14 +223,14 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
-    public async Task CliInvocationHost_LeaseBusy_ReportsBuiltInParseBeforeFailing()
+    public async Task CliInvocation_LeaseBusy_ReportsBuiltInParseBeforeFailing()
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         var paths = new WorkloadPathsOptions(_home);
         using IDisposable purge = new WorkloadUsageLock(paths).Acquire(exclusive: true);
         bool reservesStandardOutput = false;
 
-        Func<Task> create = () => CliInvocationHost.CreateAsync(new TestInteractionService(), interrupts: null, paths,
+        Func<Task> create = () => CliInvocation.CreateAsync(new TestInteractionService(), interrupts: null, paths,
             ["new", "list", "--format", "json"], (_, parse) => reservesStandardOutput =
                 parse.CommandResult.Command is FuncCliCommand command && command.ReservesStandardOutput(parse), token);
 
@@ -804,7 +804,7 @@ public sealed class CliHostFactoryTests : IDisposable
 
         rootCommand.Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
         interaction.Lines.Should().Contain(line => line.StartsWith("WARNING:", StringComparison.Ordinal)
-            && line.Contains("func workload update", StringComparison.Ordinal));
+            && line.Contains("azfunc workload update", StringComparison.Ordinal));
     }
 
     [Theory]
