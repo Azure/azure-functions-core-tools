@@ -63,11 +63,6 @@
 
   <!-- host -->
   <ItemGroup>
-    <!-- Transitive pins for CVE-2026-133292, CVE-2026-133298, and CVE-2026-118750 until the host dependency carries the fixes. -->
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Core" Version="2.3.15" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Formatters.Json" Version="2.3.15" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.15" />
     <PackageVersion Include="Microsoft.Azure.WebJobs.Script.WebHost" Version="4.1055.100" />
     <PackageVersion Include="System.Diagnostics.EventLog" Version="11.0.1" />
   </ItemGroup>
