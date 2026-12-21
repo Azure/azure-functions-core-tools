@@ -105,7 +105,9 @@ internal class NuGetProtocolSourceClient(SourceRepository repository)
             }
 
             // Some feeds report zero total hits even on non-empty pages.
-            bool lastPage = total >= next ? total == next : hits.Count < (page.Take ?? CatalogSearchQuery.DefaultTake);
+            bool lastPage = total is > 0
+                ? next >= total.Value
+                : total is null && hits.Count < (page.Take ?? CatalogSearchQuery.DefaultTake);
             if (hits.Count == 0 || lastPage)
             {
                 return rows;

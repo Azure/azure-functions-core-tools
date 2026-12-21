@@ -149,6 +149,37 @@ public sealed class WorkloadCatalogTests
         await act.Should().ThrowExactlyAsync<WorkloadCatalogException>().WithMessage("*does not provide package manifests*--exact*");
     }
 
+    [Fact]
+    public async Task SearchAsync_ZeroTotalOnShortPage_ContinuesToNextPage()
+    {
+        var index = new ServiceIndexResourceV3(JObject.Parse("""
+            {"version":"3.0.0","resources":[
+                {"@id":"https://legacy.test/query","@type":"SearchQueryService/3.0.0-beta"}
+            ]}
+            """), DateTime.UtcNow);
+        List<int> offsets = [];
+        var client = new FakeClient(TestRepository.Build(_defaultSource, index), null, uri =>
+        {
+            var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            int skip = int.Parse(query["skip"]!);
+            offsets.Add(skip);
+            JArray hits = skip switch
+            {
+                0 => JArray.Parse("""[{"id":"Library","version":"1.0.0","packageTypes":["Dependency"]}]"""),
+                1 => JArray.Parse("""[{"id":"Contoso.DevKit","version":"1.0.0","packageTypes":["FuncCliWorkload"]}]"""),
+                _ => [],
+            };
+            return new JObject { ["totalHits"] = 0, ["data"] = hits };
+        });
+        WorkloadCatalog catalog = NewCatalog((_defaultSource, client));
+
+        IReadOnlyList<CatalogSearchResult> results = await catalog.SearchAsync(
+            new CatalogSearchQuery { Take = 2 }, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.PackageId.Should().Be("Contoso.DevKit");
+        offsets.Should().Equal(0, 1, 2);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
