@@ -13,6 +13,7 @@ using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Telemetry;
+using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -67,13 +68,25 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     ParseResult? commandParseResult = null;
     try
     {
-        using IHost host = await CliHostFactory.CreateHostAsync(interaction, cts.Token, interrupts);
+        string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
+        using CliInvocation invocation = await CliInvocation.CreateAsync(interaction, interrupts, new WorkloadPathsOptions(),
+            normalizedArgs, (builtInRoot, builtInParse) =>
+            {
+                // Keep a failure before activation, such as a busy workload home, in this command's output contract.
+                rootCommand = builtInRoot;
+                commandParseResult = builtInParse;
+                if (builtInParse.CommandResult.Command is FuncCliCommand command && command.ReservesStandardOutput(builtInParse))
+                {
+                    reservesStandardOutput = true;
+                    interaction.RedirectTextToStandardError();
+                }
+            }, cts.Token);
+        IHost host = invocation.Host;
         await host.StartAsync(cts.Token);
 
-        rootCommand = Parser.CreateCommand(host.Services);
-        string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
+        rootCommand = invocation.RootCommand;
+        commandParseResult = invocation.ParseResult;
 
-        commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
         commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
         var selectedCommand = commandParseResult.CommandResult.Command as FuncCliCommand;
         jsonOutput = selectedCommand?.WritesJsonOutput(commandParseResult) is true;
