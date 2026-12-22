@@ -1,0 +1,28 @@
+name: Abstractions contract version
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/abstractions-contract-version.yml
+      - docs/repo-structure.md
+      - eng/scripts/validate-abstractions-contract-version.ps1
+      - src/Abstractions/**
+
+permissions:
+  contents: read
+
+jobs:
+  validate-contract-version:
+    name: Validate contract version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate public API version bump
+        shell: pwsh
+        run: >-
+          ./eng/scripts/validate-abstractions-contract-version.ps1
+          -BaseRef '${{ github.event.pull_request.base.sha }}'
+          -HeadRef '${{ github.event.pull_request.head.sha }}'

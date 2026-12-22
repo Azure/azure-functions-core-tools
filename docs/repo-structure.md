@@ -85,6 +85,8 @@ Until GA, record the API (including nullable annotations) in `PublicAPI.Unshippe
 
 At GA and each subsequent release, manually apply `*REMOVED*` entries to Shipped, move the remaining Unshipped entries to Shipped, and reset Unshipped to `#nullable enable`. The analyzer does not provide a promotion command. See the [Public API Analyzer guide](https://github.com/dotnet/roslyn/blob/main/src/RoslynAnalyzers/PublicApiAnalyzers/PublicApiAnalyzers.Help.md) for details.
 
+`src/Abstractions/Directory.Version.props` sets the Abstractions package version prefix independently of the CLI version. The Abstractions assembly version uses the same major and minor numbers; package patch versions and prerelease suffixes do not change the assembly version. After GA, increase the contract minor version for additive public API changes and the major version for removals or other breaking changes. The Abstractions contract-version workflow checks public API changes in pull requests against this policy.
+
 | File / Type | Role |
 |-------------|------|
 | `Common/GracefulException` | User-friendly exception with optional verbose detail; drives non-zero exit codes |

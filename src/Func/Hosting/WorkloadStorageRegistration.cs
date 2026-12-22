@@ -33,6 +33,7 @@ internal static class WorkloadStorageRegistration
         services.AddSingleton<IWorkloadRegistryLock, FileWorkloadRegistryLock>();
         services.AddSingleton<WorkloadUsageLock>();
         services.AddSingleton<IWorkloadStore, WorkloadStore>();
+        services.AddSingleton<WorkloadAssemblyCompatibilityChecker>();
         services.AddSingleton<IWorkloadLoader, WorkloadLoader>();
         services.AddSingleton<IWorkloadMetadataReader, WorkloadMetadataReader>();
         services.AddSingleton<IWorkloadRuntimeIdentifierProvider, WorkloadRuntimeIdentifierProvider>();

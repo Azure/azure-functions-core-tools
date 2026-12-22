@@ -1,0 +1,9 @@
+<Project>
+
+  <PropertyGroup>
+    <VersionPrefix>5.0.0</VersionPrefix>
+    <VersionSuffix>rc.2</VersionSuffix>
+    <UpdateBuildNumber>true</UpdateBuildNumber>
+  </PropertyGroup>
+
+</Project>

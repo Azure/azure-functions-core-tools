@@ -113,6 +113,8 @@ Search reads metadata for the exact version and source. Installation captures th
 
 Before reading the workload manifest, installation checks the `.nuspec` package type version for `FuncCliWorkload` and `FuncCliWorkloadRidPackage`. This contract version is separate from the package release version. The CLI compares only the major and minor components, accepts `0.0` through `1.0` inclusive, and treats an omitted version as `0.0`.
 
+After loading the entry assembly into its collectible context, but before resolving the workload's entry-point type, the CLI checks its assembly references. If the assembly references `Azure.Functions.Cli.Abstractions`, the reference must have the same major version as the copy bundled with the CLI and a minor version no greater than the bundled minor version. Build and revision numbers are ignored. An incompatible reference produces a clear contract error instead of a later type-load failure.
+
 ### Runtime-specific workload packages
 
 Set `RuntimeIdentifiers` when a workload's payload differs by platform. The Workload SDK then produces one user-facing pointer package and one implementation package per RID:
