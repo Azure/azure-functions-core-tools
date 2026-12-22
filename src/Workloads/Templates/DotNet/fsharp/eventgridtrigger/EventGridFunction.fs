@@ -8,8 +8,8 @@ type ``EventGridFunction``(logger: ILogger<``EventGridFunction``>) =
     let logger = if isNull logger then nullArg (nameof logger) else logger
 
     // Local endpoint: http://localhost:{port}/runtime/webhooks/EventGrid?functionName=EventGridFunction
-    // 7071 is the `func start` default port; when running from Visual Studio the port is assigned
-    // per project in Properties/launchSettings.json (--port <n>), so substitute that port instead.
+    // 7071 is the `azfunc start` default port; the actual port can differ depending on your
+    // configuration or start method, so substitute the port your app is running on.
     [<Function("EventGridFunction")>]
     member _.Run([<EventGridTrigger>] cloudEvent: CloudEvent) =
         logger.LogInformation("Received event {Type} for subject {Subject}.", cloudEvent.Type, cloudEvent.Subject)

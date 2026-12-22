@@ -7,8 +7,8 @@ bp = func.Blueprint()
 
 
 # Local endpoint: http://localhost:{port}/runtime/webhooks/EventGrid?functionName=FunctionName
-# 7071 is the `func start` default port; when running from Visual Studio the port is assigned
-# per project in Properties/launchSettings.json (--port <n>), so substitute that port instead.
+# 7071 is the `azfunc start` default port; the actual port can differ depending on your
+# configuration or start method, so substitute the port your app is running on.
 @bp.function_name(name="FunctionName")
 @bp.event_grid_trigger(arg_name="event")
 def main(event: func.EventGridEvent) -> None:
