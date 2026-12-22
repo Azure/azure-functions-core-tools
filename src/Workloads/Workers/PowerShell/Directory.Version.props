@@ -19,7 +19,7 @@
     <WorkerVersionPS74>4.0.5485</WorkerVersionPS74>
     <WorkerVersionPS76>4.0.5489</WorkerVersionPS76>
     <VersionPrefix>$(WorkerVersion)</VersionPrefix>
-    <VersionSuffix>rc.2</VersionSuffix>
+    <VersionSuffix>rc.3</VersionSuffix>
   </PropertyGroup>
 
 </Project>

@@ -1,3 +1,3 @@
-### Azure.Functions.Cli.Workloads.Host 4.1055.100-rc.2
+### Azure.Functions.Cli.Workloads.Host 4.1055.100-rc.3
 
-- Fix `func run` crashing host logging with a `NullReferenceException` when a function fails, which returned HTTP 500 from the logger and shut the host down on queue and other trigger failures. (#6201)
+- Store file-based host secrets in the per-app folder that `azfunc run` provides instead of a shared temporary folder. Requires Azure Functions CLI 5.0.0-rc.3. Existing keys are not migrated. (#6341)

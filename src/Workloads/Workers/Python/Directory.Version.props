@@ -16,7 +16,7 @@
   <PropertyGroup>
     <WorkerVersion>4.47.0</WorkerVersion>
     <VersionPrefix>$(WorkerVersion)</VersionPrefix>
-    <VersionSuffix>rc.2</VersionSuffix>
+    <VersionSuffix>rc.3</VersionSuffix>
   </PropertyGroup>
 
 </Project>

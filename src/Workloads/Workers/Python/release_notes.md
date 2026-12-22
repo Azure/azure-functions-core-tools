@@ -1,5 +1,9 @@
 # Azure.Functions.Cli.Workloads.Workers.Python
 
+## 4.47.0-rc.3
+
+- Release alongside Azure Functions CLI 5.0.0-rc.3; the Python worker payload is unchanged.
+
 ## 4.47.0-rc.2
 
 - Release alongside Azure Functions CLI 5.0.0-rc.2; the Python worker payload is unchanged.
