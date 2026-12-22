@@ -24,6 +24,11 @@ internal sealed class VirtualTemplateFileSystem(string home) : IFileSystem
 
     public InMemoryFileSystem FileSystem { get; } = new();
 
+    /// <summary>
+    /// Gets paths whose deletion fails as if another process held them open.
+    /// </summary>
+    public HashSet<string> LockedFiles { get; } = [];
+
     public bool FileExists(string path) => FileSystem.FileExists(path);
 
     public bool DirectoryExists(string path) => FileSystem.DirectoryExists(path);
@@ -54,7 +59,15 @@ internal sealed class VirtualTemplateFileSystem(string home) : IFileSystem
     public void CopyFile(string sourcePath, string destinationPath)
         => FileSystem.GetFile(sourcePath).CopyTo(destinationPath, overwrite: true);
 
-    public void DeleteFile(string path) => FileSystem.GetFile(path).Delete();
+    public void DeleteFile(string path)
+    {
+        if (LockedFiles.Contains(path))
+        {
+            throw new IOException($"The process cannot access the file '{path}' because it is being used by another process.");
+        }
+
+        FileSystem.GetFile(path).Delete();
+    }
 
     public Task DeleteFileIfExistsAsync(string path)
     {

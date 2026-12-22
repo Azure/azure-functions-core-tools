@@ -23,9 +23,9 @@ namespace Azure.Functions.Cli.Tests.Templates.Packages;
 public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 {
     private const string Feed = "https://templates.test/v3/index.json";
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "func-template-installer-" + Guid.NewGuid().ToString("N"));
+    private readonly VirtualTemplateFileSystem _fileSystem = new();
+    private readonly string _root;
     private readonly ArchiveCatalog _catalog = new();
-    private readonly PhysicalFileSystem _fileSystem = new();
     private readonly IWorkloadTemplateSource _workloads = Substitute.For<IWorkloadTemplateSource>();
     private readonly ServiceProvider _services;
     private readonly ITemplaterFactory _factory;
@@ -33,7 +33,8 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
     public TemplatePackageLifecycleTests()
     {
-        Directory.CreateDirectory(_root);
+        _root = _fileSystem.Home;
+        _fileSystem.CreateDirectory(_root);
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns([]);
         _services = CreateServices(_root);
         _factory = _services.GetRequiredService<ITemplaterFactory>();
@@ -42,11 +43,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         _catalog.Archive = MakeArchive();
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        await _services.DisposeAsync();
-        Directory.Delete(_root, recursive: true);
-    }
+    public ValueTask DisposeAsync() => _services.DisposeAsync();
 
     [Fact]
     public async Task Install_PersistsRemoteIdentityAndFeedAndSupportsDiscoveryAfterReopen()
@@ -66,10 +63,10 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
             ["Version"] = "1.0.0",
             ["NuGetSource"] = Feed,
         });
-        File.Exists(package.MountPointUri).Should().BeTrue();
-        package.LastChangeTime.Should().Be(File.GetLastWriteTimeUtc(package.MountPointUri));
+        FileExists(package.MountPointUri).Should().BeTrue();
+        package.LastChangeTime.Should().Be(_fileSystem.GetLastWriteTimeUtc(package.MountPointUri));
         Path.GetFileName(package.MountPointUri).Should().Be("test.templates.1.0.0.nupkg");
-        Directory.GetFiles(Path.GetDirectoryName(package.MountPointUri)!, "*", SearchOption.AllDirectories)
+        GetFiles(Path.GetDirectoryName(package.MountPointUri)!, "*")
             .Should().Equal(package.MountPointUri);
         (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
             .Which.Identity.Should().Be("Test.1.0.0");
@@ -157,7 +154,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*must be a FuncTemplate package*");
         using var templater = CreateTemplater();
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
-        Directory.GetFiles(_root, "*.nupkg", SearchOption.AllDirectories).Should().BeEmpty();
+        GetFiles(_root, "*.nupkg").Should().BeEmpty();
     }
 
     [Theory]
@@ -172,7 +169,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*does not match*");
         using var templater = CreateTemplater();
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
-        Directory.GetFiles(_root, "*.nupkg", SearchOption.AllDirectories).Should().BeEmpty();
+        GetFiles(_root, "*.nupkg").Should().BeEmpty();
     }
 
     [Fact]
@@ -186,7 +183,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         Func<Task> act = () => InstallAsync("2.0.0");
 
         await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*must be a FuncTemplate package*");
-        File.Exists(previousPath).Should().BeTrue();
+        FileExists(previousPath).Should().BeTrue();
         using var templater = CreateTemplater();
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
             .Which.Version.Should().Be("1.0.0");
@@ -206,7 +203,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         _catalog.FailDownload = true;
         Func<Task> replace = () => templater.InstallPackageAsync(Reference("2.0.0"), TestContext.Current.CancellationToken);
         await replace.Should().ThrowAsync<TemplatePackageException>();
-        File.Exists(path).Should().BeTrue();
+        FileExists(path).Should().BeTrue();
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
             .Which.Version.Should().Be("1.0.0");
         (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
@@ -221,7 +218,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         result.Should().Be(TemplatePackageInstallResult.Installed);
         (await retryTemplater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
             .Which.Version.Should().Be("2.0.0");
-        File.Exists(path).Should().BeFalse();
+        FileExists(path).Should().BeFalse();
         (await retryTemplater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
             .Which.Identity.Should().Be("Test.2.0.0");
         using var verification = CreateTemplater();
@@ -239,14 +236,14 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
         var path = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
         (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle();
-        File.Delete(path);
+        DeleteFile(path);
         using var reopened = reopen ? CreateTemplater() : null;
         var retryTemplater = reopened ?? templater;
 
         var result = await retryTemplater.InstallPackageAsync(Reference(source: repairFeed), TestContext.Current.CancellationToken);
 
         result.Should().Be(TemplatePackageInstallResult.Installed);
-        File.Exists(path).Should().BeTrue();
+        FileExists(path).Should().BeTrue();
         (await retryTemplater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle();
         (await retryTemplater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
             .Which.Identity.Should().Be("Test.1.0.0");
@@ -264,7 +261,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         using var templater = CreateTemplater();
         await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
         var path = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
-        File.Delete(path);
+        DeleteFile(path);
         _catalog.FailDownload = true;
 
         Func<Task> repair = () => templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
@@ -272,7 +269,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         await repair.Should().ThrowAsync<TemplatePackageException>().WithMessage("*Feed unavailable*Check --source*");
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
             .Which.Version.Should().Be("1.0.0");
-        File.Exists(path).Should().BeFalse();
+        FileExists(path).Should().BeFalse();
         _catalog.FailDownload = false;
         (await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken))
             .Should().Be(TemplatePackageInstallResult.Installed);
@@ -286,8 +283,8 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         using var templater = CreateTemplater();
         await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
         var path = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
-        File.Delete(path);
-        Directory.CreateDirectory(path);
+        DeleteFile(path);
+        _fileSystem.LockedFiles.Add(path);
 
         Func<Task> repair = () => templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
 
@@ -319,7 +316,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         var error = await act.Should().ThrowAsync<TemplatePackageException>();
         error.Which.ToString().Should().NotContain("secret");
         _catalog.Downloads.Should().BeEmpty();
-        Directory.GetFiles(_root, "*", SearchOption.AllDirectories).Should().BeEmpty();
+        GetFiles(_root, "*").Should().BeEmpty();
     }
 
     [Fact]
@@ -328,7 +325,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         await InstallAsync();
         var oldPath = (await ReadPackageAsync()).MountPointUri;
         await UninstallAsync("test.templates");
-        await File.WriteAllTextAsync(oldPath, "interrupted download", TestContext.Current.CancellationToken);
+        await _fileSystem.WriteAllTextAsync(oldPath, "interrupted download", TestContext.Current.CancellationToken);
         using (var interrupted = CreateTemplater())
         {
             (await interrupted.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
@@ -340,7 +337,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         using var templater = CreateTemplater();
         var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
         package.MountPointUri.Should().Be(oldPath);
-        (await File.ReadAllBytesAsync(oldPath, TestContext.Current.CancellationToken)).Should().Equal(_catalog.Archive);
+        ReadAllBytes(oldPath).Should().Equal(_catalog.Archive);
         (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
             .Which.Identity.Should().Be("Test.1.0.0");
     }
@@ -359,7 +356,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         error.Which.Message.Should().NotContain("local template storage");
         using var templater = CreateTemplater();
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
-        Directory.GetFiles(_root, "*.nupkg", SearchOption.AllDirectories).Should().BeEmpty();
+        GetFiles(_root, "*.nupkg").Should().BeEmpty();
     }
 
     [Fact]
@@ -381,7 +378,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
         await UninstallAsync("TEST.TEMPLATES");
 
-        File.Exists(path).Should().BeFalse();
+        FileExists(path).Should().BeFalse();
         using var templater = CreateTemplater();
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
         (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().BeEmpty();
@@ -393,63 +390,11 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     {
         await InstallAsync();
         var package = await ReadPackageAsync();
-        File.Delete(package.MountPointUri);
+        DeleteFile(package.MountPointUri);
 
         await UninstallAsync(package.Identifier);
 
         using var reopened = CreateTemplater();
-        (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Uninstall_HomeCasingAlias_PreservesStoredPathAndRemovesRegistration(bool removeArchive)
-    {
-        string alias = Path.Combine(Path.GetDirectoryName(_root)!, Path.GetFileName(_root).ToUpperInvariant());
-        Assert.SkipUnless(Directory.Exists(alias), "Requires a case-insensitive filesystem.");
-        await InstallAsync();
-        string originalPath = (await ReadPackageAsync()).MountPointUri;
-        if (removeArchive)
-        {
-            File.Delete(originalPath);
-        }
-
-        await using var services = CreateServices(alias);
-        var factory = services.GetRequiredService<ITemplaterFactory>();
-        using (var templater = factory.Create(new(WorkingDirectory.FromExplicit(alias))))
-        {
-            var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
-            package.MountPointUri.Should().Be(originalPath);
-            await templater.UninstallPackageAsync("TEST.TEMPLATES", TestContext.Current.CancellationToken);
-        }
-
-        File.Exists(originalPath).Should().BeFalse();
-        using var reopened = CreateTemplater();
-        (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Uninstall_HomeUnicodeNormalizationAlias_RemovesRegistration()
-    {
-        string home = Path.Combine(_root, "hom\u00e9");
-        string alias = Path.Combine(_root, "home\u0301");
-        Directory.CreateDirectory(home);
-        Assert.SkipUnless(Directory.Exists(alias), "Requires a normalization-insensitive filesystem.");
-        await using var originalServices = CreateServices(home);
-        var originalFactory = originalServices.GetRequiredService<ITemplaterFactory>();
-        using (var templater = originalFactory.Create(new(WorkingDirectory.FromExplicit(home))))
-        {
-            await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
-        }
-
-        await using var aliasServices = CreateServices(alias);
-        using (var templater = aliasServices.GetRequiredService<ITemplaterFactory>().Create(new(WorkingDirectory.FromExplicit(alias))))
-        {
-            await templater.UninstallPackageAsync("test.templates", TestContext.Current.CancellationToken);
-        }
-
-        using var reopened = originalFactory.Create(new(WorkingDirectory.FromExplicit(home)));
         (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
     }
 
@@ -459,7 +404,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         Func<Task> act = () => UninstallAsync("test.templates");
 
         await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*not installed*");
-        Directory.Exists(_root).Should().BeTrue();
+        _fileSystem.DirectoryExists(_root).Should().BeTrue();
         _catalog.Downloads.Should().BeEmpty();
     }
 
@@ -468,7 +413,8 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     [InlineData(true)]
     public async Task Update_WorkloadTemplatesAreNotManagedUpdateTargets(bool checkOnly)
     {
-        string workloadRoot = Directory.CreateDirectory(Path.Combine(_root, "workload-templates")).FullName;
+        string workloadRoot = Path.Combine(_root, "workload-templates");
+        _fileSystem.CreateDirectory(workloadRoot);
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(workloadRoot, "workload.templates", "1.0.0", DateTime.UtcNow)]);
         using Templater templater = _services.GetRequiredService<ITemplaterFactory>()
@@ -492,7 +438,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         await ((Func<Task>)UpdateWorkloadAsync).Should().ThrowAsync<TemplatePackageException>().WithMessage("*not installed*");
         _catalog.Resolutions.Should().BeEmpty();
         _catalog.Downloads.Should().BeEmpty();
-        Directory.Exists(workloadRoot).Should().BeTrue();
+        _fileSystem.DirectoryExists(workloadRoot).Should().BeTrue();
     }
 
     [Theory]
@@ -503,50 +449,43 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         await InstallAsync();
         _catalog.LatestVersion = "2.0.0";
         string settingsDirectory = Path.Combine(_root, "templates");
-        string[] registrationFiles = Directory.GetFiles(settingsDirectory, "packages.json", SearchOption.AllDirectories);
+        string[] registrationFiles = GetFiles(settingsDirectory, "packages.json");
         registrationFiles.Should().ContainSingle();
         string registrationFile = registrationFiles[0];
-        FileAttributes originalAttributes = File.GetAttributes(registrationFile);
-        File.SetAttributes(registrationFile, originalAttributes | FileAttributes.ReadOnly);
+        Cli.IO.IFile registration = _fileSystem.FileSystem.GetFile(registrationFile);
+        registration.Attributes |= FileAttributes.ReadOnly;
 
-        try
+        if (removeHostVersionDirectory)
         {
-            if (removeHostVersionDirectory)
-            {
-                using Templater templater = CreateTemplater();
-                Directory.Delete(templater.Settings.Paths.HostVersionSettingsDir, recursive: true);
-            }
-
-            IFileSystem fileSystem = CreateReadOnlyFileSystem();
-            ReadOnlyTrackingFileSystem engineFileSystem = new();
-            await using ServiceProvider checkServices = CreateServices(_root, fileSystem, engineFileSystem);
-            ITemplaterFactory factory = checkServices.GetRequiredService<ITemplaterFactory>();
-            using Templater check = factory.CreateForCheckOnly(new(WorkingDirectory.FromExplicit(_root)));
-
-            List<TemplatePackageUpdateResult> results = [];
-            await foreach (TemplatePackageUpdateResult result in check.UpdatePackagesAsync(
-                null, checkOnly: true, TestContext.Current.CancellationToken))
-            {
-                results.Add(result);
-            }
-
-            results.Should().ContainSingle().Which.Should().BeEquivalentTo(
-                new TemplatePackageUpdateResult("test.templates", "1.0.0", "2.0.0", null));
-            engineFileSystem.WriteAttempts.Should().BeEmpty();
-            AssertNoFileSystemWrites(fileSystem);
-            (File.GetAttributes(registrationFile) & FileAttributes.ReadOnly).Should().Be(FileAttributes.ReadOnly);
+            using Templater templater = CreateTemplater();
+            _fileSystem.DeleteDirectory(templater.Settings.Paths.HostVersionSettingsDir);
         }
-        finally
+
+        IFileSystem fileSystem = CreateReadOnlyFileSystem();
+        ReadOnlyTrackingFileSystem engineFileSystem = new(_fileSystem.FileSystem);
+        await using ServiceProvider checkServices = CreateServices(_root, fileSystem, engineFileSystem);
+        ITemplaterFactory factory = checkServices.GetRequiredService<ITemplaterFactory>();
+        using Templater check = factory.CreateForCheckOnly(new(WorkingDirectory.FromExplicit(_root)));
+
+        List<TemplatePackageUpdateResult> results = [];
+        await foreach (TemplatePackageUpdateResult result in check.UpdatePackagesAsync(
+            null, checkOnly: true, TestContext.Current.CancellationToken))
         {
-            File.SetAttributes(registrationFile, originalAttributes);
+            results.Add(result);
         }
+
+        results.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new TemplatePackageUpdateResult("test.templates", "1.0.0", "2.0.0", null));
+        engineFileSystem.WriteAttempts.Should().BeEmpty();
+        AssertNoFileSystemWrites(fileSystem);
+        (registration.Attributes & FileAttributes.ReadOnly).Should().Be(FileAttributes.ReadOnly);
     }
 
     [Fact]
     public async Task Update_CheckOnlyDoesNotCreateAMissingHive()
     {
         IFileSystem fileSystem = CreateReadOnlyFileSystem();
-        ReadOnlyTrackingFileSystem engineFileSystem = new();
+        ReadOnlyTrackingFileSystem engineFileSystem = new(_fileSystem.FileSystem);
         await using ServiceProvider checkServices = CreateServices(_root, fileSystem, engineFileSystem);
         ITemplaterFactory factory = checkServices.GetRequiredService<ITemplaterFactory>();
         using Templater check = factory.CreateForCheckOnly(new(WorkingDirectory.FromExplicit(_root)));
@@ -559,7 +498,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         }
 
         results.Should().BeEmpty();
-        Directory.Exists(Path.Combine(_root, "templates")).Should().BeFalse();
+        _fileSystem.DirectoryExists(Path.Combine(_root, "templates")).Should().BeFalse();
         engineFileSystem.WriteAttempts.Should().BeEmpty();
         AssertNoFileSystemWrites(fileSystem);
     }
@@ -576,7 +515,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         {
             TemplateNuGetPackage package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken))
                 .OfType<TemplateNuGetPackage>().Single();
-            File.Delete(package.MountPointUri);
+            DeleteFile(package.MountPointUri);
         }
 
         if (failRepair)
@@ -647,7 +586,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         var results = await package.ManagedProvider.UpdateAsync([new UpdateRequest(package, "2.0.0")], TestContext.Current.CancellationToken);
 
         results.Should().ContainSingle().Which.Success.Should().BeFalse();
-        File.Exists(package.MountPointUri).Should().BeFalse();
+        FileExists(package.MountPointUri).Should().BeFalse();
         using var reopened = CreateTemplater();
         (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
     }
@@ -726,7 +665,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         Func<Task> act = () => templater.InstallPackageAsync(Reference(), cancellation.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
-        Directory.GetFiles(_root, "*.nupkg", SearchOption.AllDirectories).Should().BeEmpty();
+        GetFiles(_root, "*.nupkg").Should().BeEmpty();
     }
 
     [Theory]
@@ -847,8 +786,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
     private ServiceProvider CreateServices(
         string home, IFileSystem? fileSystem = null, Cli.IO.IFileSystem? templateFileSystem = null)
-        => CreateServices(home, fileSystem ?? _fileSystem, templateFileSystem ?? new Cli.IO.SystemFileSystem(),
-            _workloads, _catalog);
+        => CreateServices(home, fileSystem ?? _fileSystem, templateFileSystem ?? _fileSystem.FileSystem, _workloads, _catalog);
 
     private static ServiceProvider CreateServices(
         string home, IFileSystem fileSystem, Cli.IO.IFileSystem templateFileSystem, IWorkloadTemplateSource workloads, ArchiveCatalog catalog)
@@ -893,6 +831,21 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         fileSystem.ReceivedCalls().Should().NotContain(call => writeMethods.Contains(call.GetMethodInfo().Name));
     }
 
+    private bool FileExists(string path) => _fileSystem.FileExists(path);
+
+    private void DeleteFile(string path) => _fileSystem.DeleteFile(path);
+
+    private string[] GetFiles(string directory, string searchPattern) => [.. _fileSystem.FileSystem.GetDirectory(directory)
+        .EnumerateFiles(searchPattern, SearchOption.AllDirectories).Select(file => file.FullName)];
+
+    private byte[] ReadAllBytes(string path)
+    {
+        using var source = _fileSystem.OpenReadIfExists(path)!;
+        using var bytes = new MemoryStream();
+        source.CopyTo(bytes);
+        return bytes.ToArray();
+    }
+
     private Templater CreateTemplater() => _factory.Create(new(WorkingDirectory.FromExplicit(_root)));
 
     private static TemplatePackageReference Reference(string version = "1.0.0", string source = Feed)
@@ -917,6 +870,96 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     {
         using var templater = CreateTemplater();
         return (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single();
+    }
+
+    /// <summary>
+    /// Covers home-path aliasing that only real case- or normalization-insensitive volumes produce.
+    /// </summary>
+    public sealed class PhysicalPathAliasTests : IDisposable
+    {
+        private readonly string _root = Path.Combine(Path.GetTempPath(), "func-template-alias-" + Guid.NewGuid().ToString("N"));
+        private readonly ArchiveCatalog _catalog = new() { Archive = MakeArchive() };
+        private readonly IWorkloadTemplateSource _workloads = Substitute.For<IWorkloadTemplateSource>();
+
+        public PhysicalPathAliasTests()
+        {
+            Directory.CreateDirectory(_root);
+            _workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(_root, recursive: true);
+            }
+            catch (IOException)
+            {
+                // Best-effort temp cleanup: Windows agents can briefly hold newly written hive files open.
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Uninstall_HomeCasingAlias_PreservesStoredPathAndRemovesRegistration(bool removeArchive)
+        {
+            string alias = Path.Combine(Path.GetDirectoryName(_root)!, Path.GetFileName(_root).ToUpperInvariant());
+            Assert.SkipUnless(Directory.Exists(alias), "Requires a case-insensitive filesystem.");
+            await using var originalServices = CreateServices(_root);
+            var originalFactory = originalServices.GetRequiredService<ITemplaterFactory>();
+            string originalPath;
+            using (var templater = originalFactory.Create(new(WorkingDirectory.FromExplicit(_root))))
+            {
+                await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
+                originalPath = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
+            }
+
+            if (removeArchive)
+            {
+                File.Delete(originalPath);
+            }
+
+            await using var services = CreateServices(alias);
+            var factory = services.GetRequiredService<ITemplaterFactory>();
+            using (var templater = factory.Create(new(WorkingDirectory.FromExplicit(alias))))
+            {
+                var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
+                package.MountPointUri.Should().Be(originalPath);
+                await templater.UninstallPackageAsync("TEST.TEMPLATES", TestContext.Current.CancellationToken);
+            }
+
+            File.Exists(originalPath).Should().BeFalse();
+            using var reopened = originalFactory.Create(new(WorkingDirectory.FromExplicit(_root)));
+            (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Uninstall_HomeUnicodeNormalizationAlias_RemovesRegistration()
+        {
+            string home = Path.Combine(_root, "hom\u00e9");
+            string alias = Path.Combine(_root, "home\u0301");
+            Directory.CreateDirectory(home);
+            Assert.SkipUnless(Directory.Exists(alias), "Requires a normalization-insensitive filesystem.");
+            await using var originalServices = CreateServices(home);
+            var originalFactory = originalServices.GetRequiredService<ITemplaterFactory>();
+            using (var templater = originalFactory.Create(new(WorkingDirectory.FromExplicit(home))))
+            {
+                await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
+            }
+
+            await using var aliasServices = CreateServices(alias);
+            using (var templater = aliasServices.GetRequiredService<ITemplaterFactory>().Create(new(WorkingDirectory.FromExplicit(alias))))
+            {
+                await templater.UninstallPackageAsync("test.templates", TestContext.Current.CancellationToken);
+            }
+
+            using var reopened = originalFactory.Create(new(WorkingDirectory.FromExplicit(home)));
+            (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        }
+
+        private ServiceProvider CreateServices(string home)
+            => TemplatePackageLifecycleTests.CreateServices(home, new PhysicalFileSystem(), new Cli.IO.SystemFileSystem(), _workloads, _catalog);
     }
 
     public sealed class VirtualFileSystemTests
@@ -1005,9 +1048,9 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         }
     }
 
-    private sealed class ReadOnlyTrackingFileSystem : Cli.IO.IFileSystem
+    private sealed class ReadOnlyTrackingFileSystem(Cli.IO.IFileSystem inner) : Cli.IO.IFileSystem
     {
-        private readonly Cli.IO.IFileSystem _inner = new Cli.IO.SystemFileSystem();
+        private readonly Cli.IO.IFileSystem _inner = inner;
 
         internal List<string> WriteAttempts { get; } = [];
 
