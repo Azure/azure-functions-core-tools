@@ -34,38 +34,38 @@
     <NuspecOutputPath>$(IntermediateOutputPath)</NuspecOutputPath>
   </PropertyGroup>
 
-  <!--
-  Set the package type for the workload based on its kind and runtime identifier.
-  -->
   <Target Name="SetWorkloadPackageType" Outputs="$(_WorkloadPackageType)">
     <PropertyGroup>
       <_WorkloadPackageType Condition="'$(RuntimeIdentifier)' != '' AND $(CreateRidSpecificWorkloadPackages)">FuncCliWorkloadRidPackage</_WorkloadPackageType>
       <_WorkloadPackageType Condition="'$(_WorkloadPackageType)' == ''">FuncCliWorkload</_WorkloadPackageType>
     </PropertyGroup>
 
-    <!--
-    PackageType is semicolon-delimited, case-insensitive, with an optional version.
-
-    FuncCliWorkload should be added to the set of package types if the PackAsWorkload property is set to true.
-
-    Examples:
-       PackageType = ''                     -> 'FuncCliWorkload'
-       PackageType = 'MyCustomType'         -> 'FuncCliWorkload;MyCustomType'
-       PackageType = 'MyCustomType, 1.0'    -> 'FuncCliWorkload;MyCustomType, 1.0'
-       PackageType = 'funccliworkload'      -> 'funccliworkload'
-       PackageType = 'FuncCliWorkload, 1.0.0.0'  -> 'FuncCliWorkload, 1.0.0.0'
-       PackageType = 'FuncCliWorkload , 1.0.0.0' -> 'FuncCliWorkload , 1.0.0.0'
-       PackageType = 'MyFuncCliWorkload'         -> 'FuncCliWorkload;MyFuncCliWorkload'
-
-    AddPackageType is used to ensure that the PackageType is semicolon delimited and can be easily checked for an existing FuncCliWorkload package type.
-
-    All of this should only apply for the 'outer' workload package - the 'inner' RID-specific workload packages are always of type FuncCliWorkloadRidPackage.
-    This is so that the inner packages do not appear on any workload search results.
-    -->
     <AddPackageType Condition="'$(_WorkloadPackageType)' == 'FuncCliWorkload'"
       CurrentPackageType="$(PackageType)" PackageTypeToAdd="$(_WorkloadPackageType)">
-      <Output TaskParameter="UpdatedPackageType" PropertyName="PackageType" />
+      <Output TaskParameter="UpdatedPackageType" PropertyName="_UpdatedWorkloadPackageType" />
     </AddPackageType>
+
+    <!-- Match by name with AddPackageType before adding a versioned entry to the list. -->
+    <PropertyGroup Condition="'$(_WorkloadPackageType)' == 'FuncCliWorkload' AND '$(_UpdatedWorkloadPackageType)' != '$(PackageType)'">
+      <_AddVersionedWorkloadPackageType>true</_AddVersionedWorkloadPackageType>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_AddVersionedWorkloadPackageType)' == 'true'">
+      <_WorkloadAbstractionsProject Include="@(ProjectReference)" Condition="'%(ProjectReference.Filename)%(ProjectReference.Extension)' == 'Abstractions.csproj'" />
+      <!-- Content-only workloads do not reference the contract assembly directly. -->
+      <_WorkloadAbstractionsProject Include="$(SrcRoot)Abstractions/Abstractions.csproj" Condition="'@(_WorkloadAbstractionsProject)' == ''" />
+    </ItemGroup>
+
+    <MSBuild Projects="@(_WorkloadAbstractionsProject)" Targets="GetWorkloadContractVersion"
+      RemoveProperties="TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;SelfContained"
+      Condition="'$(_AddVersionedWorkloadPackageType)' == 'true'">
+      <Output TaskParameter="TargetOutputs" PropertyName="_WorkloadPackageContractVersion" />
+    </MSBuild>
+
+    <PropertyGroup Condition="'$(_AddVersionedWorkloadPackageType)' == 'true'">
+      <_OtherWorkloadPackageTypes Condition="'$(PackageType)' != ''">;$(PackageType)</_OtherWorkloadPackageTypes>
+      <PackageType>$(_WorkloadPackageType), $(_WorkloadPackageContractVersion)$(_OtherWorkloadPackageTypes)</PackageType>
+    </PropertyGroup>
 
     <PropertyGroup>
       <!-- per-RID workload packages get a specific package type, so they are hidden from regular searches. -->
