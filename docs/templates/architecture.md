@@ -541,9 +541,9 @@ prerelease packages include prerelease candidates. This follows the installer's
 existing policy, without a command-level prerelease override or check-only mode.
 
 The engine owns registration, storage, and discovery. Before invoking the
-managed provider, the CLI stages and verifies the exact replacement archive;
-the installer consumes that same snapshot after the provider removes the old
-version. Acquisition, verification, or package-type failures therefore leave
+managed provider, the CLI verifies the replacement archive and retains the
+seekable download stream. The installer consumes that same stream after the
+provider removes the old version. Acquisition, verification, or package-type failures therefore leave
 the existing package registered. Storage or registration failures after
 replacement begins can still remove it. There is no backup/restore, forced
 reinstall workaround, or isolated validation engine. Do not run concurrent

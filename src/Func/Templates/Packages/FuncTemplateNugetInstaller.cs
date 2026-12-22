@@ -205,7 +205,7 @@ internal sealed class FuncTemplateNugetInstaller(
                 throw new TemplatePackageException("The prepared template package token is invalid. Retry the installation.");
             }
 
-            return _factory.OpenPreparedArchive(token);
+            return _factory.TakePreparedArchive(token);
         }
 
         Stream archive = await _factory.DownloadAsync(id, version, source, cancellationToken);

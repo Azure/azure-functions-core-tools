@@ -18,7 +18,7 @@ internal sealed class TemplateNuGetInstallerFactory(
     private readonly TemplateCatalog _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
     private readonly TemplatePackageVerifier _verifier = verifier ?? throw new ArgumentNullException(nameof(verifier));
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
-    private readonly ConcurrentDictionary<Guid, PreparedArchiveSnapshot> _preparedArchives = new();
+    private readonly ConcurrentDictionary<Guid, Stream> _preparedArchives = new();
 
     /// <inheritdoc />
     public Guid Id => new("02c6338f-94d7-4922-a8db-d38ef76b7817");
@@ -39,38 +39,27 @@ internal sealed class TemplateNuGetInstallerFactory(
     {
         ArgumentNullException.ThrowIfNull(package);
         FuncTemplateNugetInstaller.ValidateSource(package.Source);
-        TempDirectory staging = _fileSystem.CreateTempDirectory();
-        Stream? guard = null;
+        Stream archive = await DownloadAsync(package.Id, package.Version, package.Source, cancellationToken);
         bool transferred = false;
         try
         {
-            string archivePath = Path.Combine(staging.Path, $"{package.Id}.{package.Version.ToNormalizedString()}.nupkg");
-            await using (Stream download = await DownloadAsync(
-                package.Id, package.Version, package.Source, cancellationToken))
-            {
-                await _fileSystem.SaveStreamToFileAsync(archivePath, download, cancellationToken);
-            }
-
-            guard = _fileSystem.OpenReadIfExists(archivePath)
-                ?? throw new FileNotFoundException("The staged template package could not be reopened.", archivePath);
-            await _verifier.VerifyAsync(guard, package.Id, package.Version, cancellationToken);
+            await _verifier.VerifyAsync(archive, package.Id, package.Version, cancellationToken);
+            archive.Position = 0;
 
             var token = Guid.NewGuid();
-            if (!_preparedArchives.TryAdd(token, new PreparedArchiveSnapshot(staging, archivePath, guard)))
+            if (!_preparedArchives.TryAdd(token, archive))
             {
                 throw new InvalidOperationException("Could not register the staged template package.");
             }
 
             transferred = true;
-            guard = null;
             return new PreparedTemplatePackage(this, token);
         }
         finally
         {
-            guard?.Dispose();
             if (!transferred)
             {
-                staging.Dispose();
+                await archive.DisposeAsync();
             }
         }
     }
@@ -89,35 +78,22 @@ internal sealed class TemplateNuGetInstallerFactory(
         }
     }
 
-    internal Stream OpenPreparedArchive(Guid token)
+    // Transfer ownership once so the installer can use the stream without sharing its position.
+    internal Stream TakePreparedArchive(Guid token)
     {
-        if (!_preparedArchives.TryGetValue(token, out PreparedArchiveSnapshot? snapshot))
+        if (!_preparedArchives.TryRemove(token, out Stream? archive))
         {
             throw new TemplatePackageException("The verified template package is no longer available. Retry the installation.");
         }
 
-        return _fileSystem.OpenReadIfExists(snapshot.Path)
-            ?? throw new IOException("The verified template package could not be reopened from temporary storage.");
+        return archive;
     }
 
     internal void ReleasePreparedPackage(Guid token)
     {
-        if (_preparedArchives.TryRemove(token, out PreparedArchiveSnapshot? snapshot))
+        if (_preparedArchives.TryRemove(token, out Stream? archive))
         {
-            snapshot.Dispose();
-        }
-    }
-
-    private sealed class PreparedArchiveSnapshot(TempDirectory staging, string path, Stream guard) : IDisposable
-    {
-        private Stream? _guard = guard;
-
-        internal string Path { get; } = path;
-
-        public void Dispose()
-        {
-            Interlocked.Exchange(ref _guard, null)?.Dispose();
-            staging.Dispose();
+            archive.Dispose();
         }
     }
 }

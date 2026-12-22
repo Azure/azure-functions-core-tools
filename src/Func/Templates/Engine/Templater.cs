@@ -301,13 +301,9 @@ internal sealed class Templater : IDisposable
         ArgumentNullException.ThrowIfNull(package);
 
         TemplateNuGetPackage? previous = await FindPackageAsync(package.Id, cancellationToken);
-        bool sameVersion = previous is not null && NuGetVersion.Parse(previous.Version) == package.Version;
-        if (previous is not null && sameVersion)
+        if (previous is not null && NuGetVersion.Parse(previous.Version) == package.Version && previous.Exists)
         {
-            if (previous.Exists)
-            {
-                return TemplatePackageInstallResult.AlreadyInstalled;
-            }
+            return TemplatePackageInstallResult.AlreadyInstalled;
         }
 
         using PreparedTemplatePackage prepared = await RequireTemplateInstallerFactory()

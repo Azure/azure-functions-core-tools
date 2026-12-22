@@ -184,6 +184,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
         await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*must be a FuncTemplate package*");
         FileExists(previousPath).Should().BeTrue();
+        _catalog.LastDownload.Should().BeAssignableTo<Stream>().Which.CanRead.Should().BeFalse();
         using var templater = CreateTemplater();
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
             .Which.Version.Should().Be("1.0.0");
@@ -771,6 +772,29 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Factory_PreparedArchiveRetainsTheDownloadUntilConsumedOrReleased(bool consume)
+    {
+        Guid token;
+        using (var prepared = await _installerFactory.PreparePackageAsync(Reference(), TestContext.Current.CancellationToken))
+        {
+            token = prepared.Token;
+            _catalog.LastDownload.Should().BeAssignableTo<Stream>().Which.CanRead.Should().BeTrue();
+            if (consume)
+            {
+                await using var archive = _installerFactory.TakePreparedArchive(token);
+                archive.Should().BeSameAs(_catalog.LastDownload);
+                archive.Position.Should().Be(0);
+            }
+        }
+
+        _catalog.LastDownload.Should().BeAssignableTo<Stream>().Which.CanRead.Should().BeFalse();
+        Action takeAgain = () => _installerFactory.TakePreparedArchive(token);
+        takeAgain.Should().Throw<TemplatePackageException>().WithMessage("*no longer available*");
+    }
+
+    [Theory]
     [InlineData("catalog")]
     [InlineData("verifier")]
     [InlineData("fileSystem")]
@@ -1006,6 +1030,8 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
         internal byte[] Archive { get; set; } = [];
 
+        internal Stream? LastDownload { get; private set; }
+
         internal string LatestVersion { get; set; } = "1.0.0";
 
         internal bool FailDownload { get; set; }
@@ -1044,7 +1070,9 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
                 throw DownloadException;
             }
 
-            return Task.FromResult<Stream>(new MemoryStream(Archive, writable: false));
+            Stream download = new MemoryStream(Archive, writable: false);
+            LastDownload = download;
+            return Task.FromResult(download);
         }
     }
 
