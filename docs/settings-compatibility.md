@@ -44,6 +44,9 @@ separate work.
   that lists their keys; store each nested value as its own setting. v4 also
   converted numbers and booleans, and failed to load the whole file on nested
   values.
+  The strings your app sees can differ from v4: v4 converted `true` to `"True"`
+  and `1e3` to `"1000"`, while v5 passes `"true"` and `"1e3"`. Check any code
+  that compares these environment variables as strings.
 - **Key Vault references:** values such as
   `@Microsoft.KeyVault(SecretUri=...)` are not resolved. `azfunc run` warns and
   passes the reference text to the app unchanged. v4 resolved them with the
@@ -80,3 +83,8 @@ app settings with Azure. Use these replacements instead.
 | `func azure functionapp fetch-app-settings` (`fetch`) | `az functionapp config appsettings list -g <resource-group> -n <app-name>` |
 | `func azure functionapp publish --publish-local-settings` (`-i`) or `--publish-settings-only` (`-o`) | See [Configure function app settings](https://learn.microsoft.com/azure/azure-functions/functions-how-to-use-azure-function-app-settings). |
 | `func azure storage fetch-connection-string` | `az storage account show-connection-string -g <resource-group> -n <account-name>` |
+
+> [!WARNING]
+> Unlike the v4 fetch commands, the two `az` commands above don't save anything
+> locally. They print app settings and a storage connection string to stdout, so
+> running them in CI can put secrets in your build logs.
