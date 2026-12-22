@@ -1482,23 +1482,77 @@ public class PythonFunctionsProjectTests : IDisposable
         };
 
     [Theory]
-    [InlineData("azure-functions")]
-    [InlineData("package @ https://example.com/package.whl")]
-    public async Task Offline_fails_before_running_pip_or_creating_venv_when_requirements_exist(string requirement)
+    [InlineData(false, "azure-functions")]
+    [InlineData(true, "package @ https://example.com/package.whl")]
+    public async Task Offline_reuses_existing_venv_without_syncing_requirements(bool activateVenv, string requirement)
     {
         WriteProjectFile("requirements.txt", requirement);
-        bool invoked = false;
-        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
+        CreateInterpreter(DefaultEnvPath);
+        string envPath = DefaultEnvPath;
+        if (activateVenv)
         {
-            RunCreateVenv = (_, _, _, _, _) => { invoked = true; return Task.FromResult(0); },
-            RunPipInstall = (_, _, _, _, _, _) => { invoked = true; return Task.FromResult(0); },
-        };
+            envPath = Path.Combine(_projectDir.FullName, "custom-env");
+            CreateInterpreter(envPath);
+        }
 
-        GracefulException ex = (await FluentActions.Awaiting(() => project.PrepareForHostRunAsync(CreateContext(offline: true), default))
+        string python = PythonFunctionsProject.GetVenvExecutablePath(envPath, "python");
+        PythonFunctionsProject project = CreatePreflightOnlyProject(_projectDir);
+        project.GetRuntimeIdentifier = () => DefaultRid;
+        project.ReadEnvironmentVariable = name => activateVenv && name == PythonFunctionsProject.VirtualEnvEnvVar ? envPath : null;
+        project.ReadPythonVersion = (path, _) => Task.FromResult<string?>(path == python ? "3.13" : null);
+        var reporter = new CapturingReporter();
+        FunctionsProjectHostRunContext context = CreateContext(offline: true);
+        context.Reporter = reporter;
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        context.EnvironmentVariables[PythonFunctionsProject.WorkerExecutablePathEnvVar].Should().Be(python);
+        context.EnvironmentVariables[PythonFunctionsProject.WorkerRuntimeVersionEnvVar].Should().Be("3.13");
+        reporter.Logs.Should().Contain(log => log.Line.Contains("Skipped Python dependency synchronization") && log.Line.Contains("--offline"));
+    }
+
+    [Fact]
+    public async Task Offline_requires_existing_venv_when_requirements_exist()
+    {
+        WriteProjectFile("requirements.txt", "azure-functions");
+        PythonFunctionsProject project = CreatePreflightOnlyProject(_projectDir);
+        project.ReadEnvironmentVariable = _ => null;
+        FunctionsProjectHostRunContext context = CreateContext(offline: true);
+
+        GracefulException ex = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken))
             .Should().ThrowAsync<GracefulException>()).Which;
 
-        invoked.Should().BeFalse();
-        ex.Message.Should().Contain("requirements.txt").And.Contain("--offline");
+        ex.IsUserError.Should().BeTrue();
+        ex.Message.Should().Contain("existing Python virtual environment").And.Contain("'azfunc run' without --offline");
+        context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.WorkerExecutablePathEnvVar);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Offline_rejects_venv_without_usable_interpreter(bool interpreterExists)
+    {
+        WriteProjectFile("requirements.txt", "azure-functions");
+        _fileSystem.AddDirectory(DefaultEnvPath);
+        PythonFunctionsProject project = CreatePreflightOnlyProject(_projectDir);
+        project.ReadEnvironmentVariable = _ => null;
+        if (interpreterExists)
+        {
+            CreateInterpreter(DefaultEnvPath);
+            project.ReadPythonVersion = (_, _) => Task.FromResult<string?>(null);
+        }
+
+        FunctionsProjectHostRunContext context = CreateContext(offline: true);
+
+        GracefulException ex = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.IsUserError.Should().BeTrue();
+        ex.Message.Should().Contain(PythonFunctionsProject.GetVenvExecutablePath(DefaultEnvPath, "python"))
+            .And.Contain("'azfunc run' without --offline");
+        context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.WorkerExecutablePathEnvVar);
     }
 
     [Theory]
@@ -1519,12 +1573,14 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     [Fact]
-    public async Task Offline_uv_fallback_fails_before_pip_or_venv_creation()
+    public async Task Offline_uv_fallback_fails_even_with_existing_venv()
     {
         CreateUvProjectFiles();
         WriteProjectFile("requirements.txt", "azure-functions");
-        PythonFunctionsProject project = CreateUvProject();
+        CreateInterpreter(DefaultEnvPath);
+        PythonFunctionsProject project = CreatePreflightOnlyProject(_projectDir);
         project.FindUv = () => null;
+        project.ReadEnvironmentVariable = _ => null;
 
         GracefulException ex = (await FluentActions.Awaiting(
             () => project.PrepareForHostRunAsync(CreateContext(offline: true), TestContext.Current.CancellationToken))
