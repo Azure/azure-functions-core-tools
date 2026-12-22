@@ -7,14 +7,13 @@ using Microsoft.Extensions.Options;
 namespace Azure.Functions.Cli.Templates.Packages;
 
 /// <summary>
-/// Reads the template search index URL from its dedicated environment variable, falling back to the temporary repository-hosted index.
+/// Reads the template search index URL from its dedicated environment variable, falling back to the Azure Functions CDN.
 /// </summary>
 internal sealed class TemplateSearchOptionsSetup(IProcessEnvironment environment) : IConfigureOptions<TemplateSearchOptions>
 {
     internal const string IndexUrlEnvironmentVariable = "FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL";
 
-    // Temporary until the Functions template index is published to the CDN; a copy of the CDN producer's manifest.
-    internal const string DefaultIndexUrl = "https://raw.githubusercontent.com/Azure/azure-functions-core-tools/vnext/eng/templates/search-index.json";
+    internal const string DefaultIndexUrl = "https://cdn.functions.azure.com/public/cli/v5/templates/index.json";
 
     private readonly IProcessEnvironment _environment = environment ?? throw new ArgumentNullException(nameof(environment));
 
