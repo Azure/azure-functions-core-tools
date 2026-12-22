@@ -4,6 +4,8 @@
 using System.Security.Cryptography;
 using System.Xml;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Console;
+using NuGet.Common;
 using NuGet.Packaging;
 using NuGet.Packaging.Core;
 using NuGet.Packaging.Signing;
@@ -60,15 +62,41 @@ internal class TemplatePackageVerifier
         if (signature?.Type != SignatureType.Author)
         {
             throw new TemplatePackageException(
-                $"Template package '{packageId}' requires a primary author signature. Check --source for a package from a trusted publisher.");
+                $"Template package '{packageId}' requires a primary author signature. Use a package signed by an approved publisher.");
         }
 
-        VerifySignaturesResult result = await PackageAuthorSignaturePolicy.CreateVerifier().VerifySignaturesAsync(
-            reader, PackageAuthorSignaturePolicy.CreateSettings(), cancellationToken);
+        VerifySignaturesResult result = await CreateVerifier().VerifySignaturesAsync(reader, CreateVerifierSettings(), cancellationToken);
         if (!result.IsValid)
         {
-            throw new TemplatePackageException(
-                $"Template package '{packageId}' failed publisher verification. Check --source for a package with a valid signature from a trusted publisher.");
+            throw new TemplatePackageException(DescribeVerificationFailure(packageId, result));
         }
+    }
+
+    protected virtual PackageSignatureVerifier CreateVerifier() => PackageAuthorSignaturePolicy.CreateVerifier();
+
+    protected virtual SignedPackageVerifierSettings CreateVerifierSettings() => PackageAuthorSignaturePolicy.CreateSettings();
+
+    private static string DescribeVerificationFailure(string packageId, VerifySignaturesResult result)
+    {
+        ILogMessage[] issues = [.. result.Results.SelectMany(verification => verification.GetErrorIssues())];
+        List<string> message = [$"Template package '{packageId}' failed publisher verification."];
+        message.AddRange(issues.Select(issue => DiagnosticUrlRedactor.RedactText(issue.Message)).Distinct());
+        bool publisherNotApproved = issues.Any(issue => issue.Code == NuGetLogCode.NU3034);
+        if (publisherNotApproved)
+        {
+            message.Add("Use a package signed by an approved publisher.");
+        }
+
+        if (issues.Any(issue => issue.Code is NuGetLogCode.NU3018 or NuGetLogCode.NU3028))
+        {
+            message.Add("If the signing certificate is not trusted, check your system certificate trust store. "
+                + "If certificate status could not be checked, verify that your network or proxy can reach certificate-status endpoints, then retry.");
+        }
+        else if (!publisherNotApproved)
+        {
+            message.Add("Obtain a fresh copy from the publisher and retry.");
+        }
+
+        return string.Join(" ", message);
     }
 }

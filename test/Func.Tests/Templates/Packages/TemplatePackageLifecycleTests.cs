@@ -801,11 +801,26 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     [Fact]
     public async Task Verifier_AcceptsSignedArchiveFromAllowlistedPublisher()
     {
-        byte[] signed = await SignArchiveAsync(_catalog.Archive);
+        (byte[] signed, string fingerprint) = await SignArchiveAsync(_catalog.Archive);
         using var archive = new MemoryStream(signed);
+        var verifier = new AllowlistedFixtureTemplatePackageVerifier(fingerprint, fingerprint);
 
-        await new AllowlistedFixtureTemplatePackageVerifier().VerifyAsync(
-            archive, "test.templates", NuGetVersion.Parse("1.0.0"), TestContext.Current.CancellationToken);
+        await verifier.VerifyAsync(archive, "test.templates", NuGetVersion.Parse("1.0.0"), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Verifier_RejectsOtherwiseValidSignatureFromPublisherNotOnAllowlist()
+    {
+        (byte[] signed, string fingerprint) = await SignArchiveAsync(_catalog.Archive);
+        using var archive = new MemoryStream(signed);
+        var verifier = new AllowlistedFixtureTemplatePackageVerifier(fingerprint, new string('0', 64));
+
+        Func<Task> act = () => verifier.VerifyAsync(archive, "test.templates", NuGetVersion.Parse("1.0.0"), TestContext.Current.CancellationToken);
+
+        var failure = await act.Should().ThrowAsync<TemplatePackageException>();
+        failure.Which.Message.Should().Contain("does not match any certificate fingerprint in the allow list")
+            .And.Contain("Use a package signed by an approved publisher.")
+            .And.NotContain("certificate trust store");
     }
 
     [Theory]

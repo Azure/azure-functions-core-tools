@@ -16,23 +16,25 @@ internal static class PackageAuthorSignaturePolicy
         "9A1B131BEE0605433056A4EA3815478A8E177961A968C6C0027C1093D1FEB630",
     ];
 
-    private static readonly IReadOnlyCollection<VerificationAllowListEntry> _trustedPublishers =
-        PublisherFingerprints
-            .Select(fingerprint => new CertificateHashAllowListEntry(
-                VerificationTarget.Author,
-                SignaturePlacement.PrimarySignature,
-                fingerprint,
-                HashAlgorithmName.SHA256))
-            .ToArray();
-
     internal static PackageSignatureVerifier CreateVerifier()
+        => CreateVerifier(PublisherFingerprints, new SignatureTrustAndValidityVerificationProvider());
+
+    internal static PackageSignatureVerifier CreateVerifier(
+        IEnumerable<string> publisherFingerprints, SignatureTrustAndValidityVerificationProvider certificateVerifier)
         => new([
             new IntegrityVerificationProvider(),
-            new SignatureTrustAndValidityVerificationProvider(),
-            new AllowListVerificationProvider(_trustedPublishers, requireNonEmptyAllowList: true),
+            certificateVerifier,
+            new AllowListVerificationProvider(
+                [.. publisherFingerprints.Select(fingerprint => new CertificateHashAllowListEntry(
+                    VerificationTarget.Author,
+                    SignaturePlacement.PrimarySignature,
+                    fingerprint,
+                    HashAlgorithmName.SHA256))],
+                requireNonEmptyAllowList: true),
         ]);
 
-    internal static SignedPackageVerifierSettings CreateSettings()
+    internal static SignedPackageVerifierSettings CreateSettings(
+        RevocationMode revocationMode = RevocationMode.Online, bool allowUnknownRevocation = false)
         => new(
             allowUnsigned: false,
             allowIllegal: false,
@@ -40,10 +42,10 @@ internal static class PackageAuthorSignaturePolicy
             allowIgnoreTimestamp: false,
             allowMultipleTimestamps: false,
             allowNoTimestamp: true,
-            allowUnknownRevocation: false,
-            reportUnknownRevocation: true,
+            allowUnknownRevocation: allowUnknownRevocation,
+            reportUnknownRevocation: !allowUnknownRevocation,
             verificationTarget: VerificationTarget.Author,
             signaturePlacement: SignaturePlacement.PrimarySignature,
             repositoryCountersignatureVerificationBehavior: SignatureVerificationBehavior.Never,
-            revocationMode: RevocationMode.Online);
+            revocationMode: revocationMode);
 }

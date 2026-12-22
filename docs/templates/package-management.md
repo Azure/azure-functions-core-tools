@@ -246,6 +246,12 @@ no stable release, install fails with an error suggesting
 `--prerelease`; there is no warning followed by an implicit preview install.
 Use `--version` to request a specific prerelease.
 
+Publisher verification errors include the reason for rejection. If the signer
+isn't approved, use a package signed by an approved publisher. If the certificate
+chain isn't trusted, check the system certificate trust store. If certificate
+status can't be verified, check that your network or proxy allows access to
+certificate-status endpoints.
+
 If the download fails, including a stream that breaks partway through, install
 reports a download error naming the package, version, and feed. The CLI adds no
 retry loop beyond NuGet's HTTP retries. Errors writing the archive locally are

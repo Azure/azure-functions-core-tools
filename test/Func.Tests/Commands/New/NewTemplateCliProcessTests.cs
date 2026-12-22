@@ -30,7 +30,7 @@ public sealed class NewTemplateCliProcessTests(ITestOutputHelper output) : IDisp
     [Fact]
     public async Task Install_RejectsPackageSignedByUnapprovedPublisher()
     {
-        byte[] archive = await TemplatePackageArchives.SignArchiveAsync(TemplatePackageArchives.MakeArchive());
+        (byte[] archive, _) = await TemplatePackageArchives.SignArchiveAsync(TemplatePackageArchives.MakeArchive());
         await using LoopbackTemplateFeed feed = new();
         feed.Add("1.0.0", archive);
         string home = Path.Combine(_root, "signed-home");
@@ -38,7 +38,9 @@ public sealed class NewTemplateCliProcessTests(ITestOutputHelper output) : IDisp
         var result = await RunCliAsync(home, ["new", "install", "test.templates", "--source", feed.Source, "--version", "1.0.0"]);
 
         result.ExitCode.Should().Be(1);
-        (result.StandardOutput + result.StandardError).Should().Contain("failed publisher verification");
+        (result.StandardOutput + result.StandardError).Should().Contain("failed publisher verification")
+            .And.MatchRegex(@"certificate\s+is\s+not\s+trusted")
+            .And.MatchRegex(@"system\s+certificate\s+trust\s+store");
         Directory.GetFiles(home, "*.nupkg", SearchOption.AllDirectories).Should().BeEmpty();
     }
 
@@ -257,8 +259,7 @@ public sealed class NewTemplateCliProcessTests(ITestOutputHelper output) : IDisp
         failed.ExitCode.Should().Be(1, failed.StandardOutput + failed.StandardError);
         (failed.StandardOutput + failed.StandardError).Should().Contain("previous version may have been removed")
             .And.Contain("requires a primary author signature")
-            .And.Contain("azfunc new install test.templates")
-            .And.Contain("--version 1.0.0")
+            .And.MatchRegex(@"azfunc\s+new\s+install\s+test\.templates\s+--version\s+1\.0\.0")
             .And.Contain(feed.Source);
         Directory.GetFiles(home, "*.nupkg", SearchOption.AllDirectories).Should().BeEmpty();
     }
