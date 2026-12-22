@@ -16,6 +16,12 @@ internal sealed class LocalSettingsSnapshot
 
     public LocalSettingsHostSnapshot? Host { get; init; }
 
+    public string? LoadError { get; init; }
+
+    public IReadOnlyList<string> SkippedValueNames { get; init; } = [];
+
+    public bool HasNonObjectValues { get; init; }
+
     public string? WorkerRuntime =>
         !IsEncrypted
             && Values.TryGetValue(CliConfigurationNames.WorkerRuntimeSettingName, out string? value)

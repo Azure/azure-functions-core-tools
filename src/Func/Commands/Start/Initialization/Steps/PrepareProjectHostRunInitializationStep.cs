@@ -4,7 +4,6 @@
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
-using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 
@@ -18,19 +17,17 @@ namespace Azure.Functions.Cli.Commands.Start.Initialization;
 internal sealed class PrepareProjectHostRunInitializationStep(
     ILocalSettingsProvider localSettingsProvider,
     IProcessEnvironment processEnvironment,
-    IInteractionService interaction,
     IHostSecretsDirectory hostSecretsDirectory) : FuncStartInitializationStep
 {
     public const string StepId = "prepare_host_run";
+
+    private const string KeyVaultReferencePrefix = "@Microsoft.KeyVault(";
 
     private readonly ILocalSettingsProvider _localSettingsProvider = localSettingsProvider
         ?? throw new ArgumentNullException(nameof(localSettingsProvider));
 
     private readonly IProcessEnvironment _processEnvironment = processEnvironment
         ?? throw new ArgumentNullException(nameof(processEnvironment));
-
-    private readonly IInteractionService _interaction = interaction
-        ?? throw new ArgumentNullException(nameof(interaction));
 
     private readonly IHostSecretsDirectory _hostSecretsDirectory = hostSecretsDirectory
         ?? throw new ArgumentNullException(nameof(hostSecretsDirectory));
@@ -51,7 +48,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         IFunctionsWorker worker = context.State.Worker
             ?? throw new InvalidOperationException("Functions worker was not resolved.");
 
-        Dictionary<string, string> environmentVariables = BuildEnvironmentVariables(context, project, worker);
+        Dictionary<string, string> environmentVariables = await BuildEnvironmentVariablesAsync(context, project, worker, cancellationToken);
         context.State.HostSecretsPath = _hostSecretsDirectory.GetPath(project.WorkingDirectory.FullName);
 
         // Emit stack-specific startup notices through the structured renderer so JSON mode
@@ -83,7 +80,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         return StartInitializationStepResult.Completed(hostRunContext.StartupDirectory.FullName);
     }
 
-    private Dictionary<string, string> BuildEnvironmentVariables(StartInitializationStepContext context, FunctionsProject project, IFunctionsWorker worker)
+    private async Task<Dictionary<string, string>> BuildEnvironmentVariablesAsync(StartInitializationStepContext context, FunctionsProject project, IFunctionsWorker worker, CancellationToken cancellationToken)
     {
         // Priority (low -> high): local.settings.json Values (gated by current process env),
         // host state, worker hints, bundle vars. A shell-set env var beats local.settings.json:
@@ -93,6 +90,11 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         // FUNCTIONS_WORKER_RUNTIME overrides whatever local.settings.json declares so a stale
         // value can't steer the host into a confusing "wrong language" failure deep in startup.
         LocalSettingsSnapshot localSettings = _localSettingsProvider.Get(project.WorkingDirectory);
+        if (localSettings.LoadError is { } loadError)
+        {
+            await context.ReportLogAsync($"Ignoring local.settings.json: {loadError} Fix the file and restart '{Constants.CliName} run'.", FunctionsReportSeverity.Warning, cancellationToken);
+        }
+
         if (localSettings.IsEncrypted)
         {
             throw new GracefulException(
@@ -102,8 +104,23 @@ internal sealed class PrepareProjectHostRunInitializationStep(
                 isUserError: true);
         }
 
+        if (localSettings.SkippedValueNames.Count > 0)
+        {
+            string names = string.Join(", ", localSettings.SkippedValueNames.Select(name => $"'{name}'"));
+            await context.ReportLogAsync(
+                $"Skipping {names} from local.settings.json: values must be strings, numbers, or booleans. "
+                    + "Store each nested value as its own setting.",
+                FunctionsReportSeverity.Warning,
+                cancellationToken);
+        }
+
+        if (localSettings.HasNonObjectValues)
+        {
+            await context.ReportLogAsync($"Ignoring Values in local.settings.json: 'Values' must be a JSON object. Fix the file and restart '{Constants.CliName} run'.", FunctionsReportSeverity.Warning, cancellationToken);
+        }
+
         var environmentVariables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        MergeLocalSettingsValues(localSettings.Values, environmentVariables);
+        await MergeLocalSettingsValuesAsync(context, localSettings.Values, environmentVariables, cancellationToken);
 
         foreach ((string name, string value) in context.State.HostEnvironmentVariables)
         {
@@ -140,20 +157,29 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         return environmentVariables;
     }
 
-    private void MergeLocalSettingsValues(IReadOnlyDictionary<string, string> values, Dictionary<string, string> environmentVariables)
+    private async Task MergeLocalSettingsValuesAsync(StartInitializationStepContext context, IReadOnlyDictionary<string, string> values, Dictionary<string, string> environmentVariables, CancellationToken cancellationToken)
     {
         foreach ((string name, string value) in values)
         {
             if (string.IsNullOrEmpty(name))
             {
-                _interaction.WriteWarning("Skipping local setting with empty key.");
+                await context.ReportLogAsync("Skipping local setting with empty key.", FunctionsReportSeverity.Warning, cancellationToken);
                 continue;
             }
 
             if (_processEnvironment.Get(name) is not null)
             {
-                _interaction.WriteWarning($"Skipping '{name}' from local.settings.json: already set in the current environment.");
+                await context.ReportLogAsync($"Skipping '{name}' from local.settings.json: already set in the current environment.", FunctionsReportSeverity.Warning, cancellationToken);
                 continue;
+            }
+
+            if (value.TrimStart().StartsWith(KeyVaultReferencePrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                await context.ReportLogAsync(
+                    $"Passing '{name}' from local.settings.json unresolved: Key Vault references are not supported. "
+                        + "Set the secret value directly or in the current environment.",
+                    FunctionsReportSeverity.Warning,
+                    cancellationToken);
             }
 
             // Empty string is intentionally preserved: callers use it to clear an inherited value.

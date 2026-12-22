@@ -511,7 +511,7 @@ public class StartCommandTests : IDisposable
         ILocalSettingsProvider localSettings = Substitute.For<ILocalSettingsProvider>();
         localSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
         IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
-        var step = new PrepareProjectHostRunInitializationStep(localSettings, environment, _interaction, Substitute.For<IHostSecretsDirectory>());
+        var step = new PrepareProjectHostRunInitializationStep(localSettings, environment, Substitute.For<IHostSecretsDirectory>());
         var state = new StartInitializationState { Project = project, Worker = worker };
         var stepContext = new StartInitializationStepContext(initialization, state, step, Substitute.For<IStartInitializationRenderer>(), TimeProvider.System);
 
