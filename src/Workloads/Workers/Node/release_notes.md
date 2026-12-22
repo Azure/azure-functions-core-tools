@@ -1,5 +1,9 @@
 # Azure.Functions.Cli.Workloads.Workers.Node
 
+## 3.16.1-rc.3
+
+- Release alongside Azure Functions CLI 5.0.0-rc.3; the Node.js worker payload is unchanged.
+
 ## 3.16.1-rc.2
 
 - Release alongside Azure Functions CLI 5.0.0-rc.2; the Node.js worker payload is unchanged.
