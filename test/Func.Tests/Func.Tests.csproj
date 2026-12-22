@@ -35,7 +35,6 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Update/Fixtures/version.json" LogicalName="Azure.Functions.Cli.Tests.Update.Fixtures.version.json" />
-    <EmbeddedResource Include="../../eng/templates/search-index.json" LogicalName="Azure.Functions.Cli.Tests.Templates.search-index.json" />
   </ItemGroup>
 
   <!-- Test fixtures: built and copied to output as content; loaded via reflection. -->
