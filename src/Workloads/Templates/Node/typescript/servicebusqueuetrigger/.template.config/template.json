@@ -13,6 +13,10 @@
     "type": "item"
   },
   "sourceName": "ServiceBusQueueFunction",
+  "sources": [
+    { "condition": "(UseFunctionsFolder)", "source": "./", "target": "./" },
+    { "condition": "(!UseFunctionsFolder)", "source": "./src/functions/", "target": "./" }
+  ],
   "constraints": {
     "stack": {
       "type": "func-stack",
@@ -23,6 +27,20 @@
     }
   },
   "symbols": {
+    "ProjectRoot": {
+      "type": "bind",
+      "binding": "host:func:project-root",
+      "defaultValue": ""
+    },
+    "OutputDirectory": {
+      "type": "bind",
+      "binding": "host:WorkingDirectory",
+      "defaultValue": ""
+    },
+    "UseFunctionsFolder": {
+      "type": "computed",
+      "value": "(ProjectRoot == \"\" || ProjectRoot == OutputDirectory)"
+    },
     "Connection": {
       "type": "parameter",
       "datatype": "string",
@@ -39,6 +57,7 @@
     }
   },
   "primaryOutputs": [
-    { "path": "src/functions/ServiceBusQueueFunction.ts" }
+    { "condition": "(UseFunctionsFolder)", "path": "src/functions/ServiceBusQueueFunction.ts" },
+    { "condition": "(!UseFunctionsFolder)", "path": "ServiceBusQueueFunction.ts" }
   ]
 }

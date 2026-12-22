@@ -74,6 +74,49 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         }
     }
 
+    public static TheoryData<string, string> ItemCases
+    {
+        get
+        {
+            TheoryData<string, string> cases = [];
+            foreach (string language in new[] { JavaScript, TypeScript })
+            {
+                foreach (string shortName in ItemShortNames)
+                {
+                    cases.Add(language, shortName);
+                }
+            }
+
+            return cases;
+        }
+    }
+
+    public static TheoryData<string, string, string> ItemInProjectSubdirectoryCases
+    {
+        get
+        {
+            TheoryData<string, string, string> cases = [];
+            foreach (string language in new[] { JavaScript, TypeScript })
+            {
+                foreach (string shortName in ItemShortNames)
+                {
+                    foreach (string output in new[] { "my/preferred/path", "src/functions", "src/functions/child" })
+                    {
+                        cases.Add(language, shortName, output);
+                    }
+                }
+            }
+
+            return cases;
+        }
+    }
+
+    private static string[] ItemShortNames =>
+    [
+        "httptrigger", "timertrigger", "blobtrigger", "eventgridblobtrigger", "queuetrigger",
+        "eventgridtrigger", "eventhubtrigger", "servicebusqueuetrigger", "servicebustopictrigger", "cosmosdbtrigger"
+    ];
+
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     public ValueTask DisposeAsync() => _host.DisposeAsync();
@@ -387,6 +430,46 @@ public sealed class NodeTemplateTests : IAsyncLifetime
                 .Concat(coreTriggers.Select(shortName => $"{shortName}.{extension}")));
         File.ReadAllText(Path.Combine(functions, $"Greeting.{extension}")).Should().Contain("app.http('Greeting'");
         File.ReadAllText(Path.Combine(functions, $"Cleanup.{extension}")).Should().Contain("app.timer('Cleanup'");
+    }
+
+    [Theory]
+    [MemberData(nameof(ItemCases))]
+    public async Task Item_OutputAtProjectRoot_CreatesFunctionUnderSrcFunctions(string language, string shortName)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName, language, "item");
+        string project = Path.Combine(_host.OutputDirectory, "app");
+        Directory.CreateDirectory(project);
+
+        ITemplateCreationResult result = await _host.InstantiateInProjectAsync(
+            template, "MyFunction", project, project, TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string relativePath = $"src/functions/MyFunction.{ExtensionFor(language)}";
+        result.CreationResult!.PrimaryOutputs.Should().ContainSingle().Which.Path.Replace('\\', '/').Should().Be(relativePath);
+        Directory.EnumerateFiles(project, "*", SearchOption.AllDirectories).Should().ContainSingle()
+            .Which.Should().Be(Path.GetFullPath(Path.Combine(project, relativePath)));
+        AssertNoTemplateArtifacts(project);
+    }
+
+    [Theory]
+    [MemberData(nameof(ItemInProjectSubdirectoryCases))]
+    public async Task Item_OutputInProjectSubdirectory_CreatesFunctionDirectlyInOutput(string language, string shortName, string output)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName, language, "item");
+        string project = Path.Combine(_host.OutputDirectory, "app");
+        string destination = Path.GetFullPath(Path.Combine(project, output));
+        Directory.CreateDirectory(destination);
+
+        ITemplateCreationResult result = await _host.InstantiateInProjectAsync(
+            template, "MyFunction", project, destination, TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string fileName = $"MyFunction.{ExtensionFor(language)}";
+        result.CreationResult!.PrimaryOutputs.Should().ContainSingle().Which.Path.Replace('\\', '/').Should().Be(fileName);
+        Directory.EnumerateFiles(project, "*", SearchOption.AllDirectories).Should().ContainSingle()
+            .Which.Should().Be(Path.Combine(destination, fileName));
+        File.ReadAllText(Path.Combine(destination, fileName)).Should().Contain("('MyFunction'");
+        AssertNoTemplateArtifacts(project);
     }
 
     private static string ExtensionFor(string language) => language == TypeScript ? "ts" : "js";

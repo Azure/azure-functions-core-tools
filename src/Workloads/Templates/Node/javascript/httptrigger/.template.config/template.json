@@ -13,6 +13,20 @@
     "type": "item"
   },
   "symbols": {
+    "ProjectRoot": {
+      "type": "bind",
+      "binding": "host:func:project-root",
+      "defaultValue": ""
+    },
+    "OutputDirectory": {
+      "type": "bind",
+      "binding": "host:WorkingDirectory",
+      "defaultValue": ""
+    },
+    "UseFunctionsFolder": {
+      "type": "computed",
+      "value": "(ProjectRoot == \"\" || ProjectRoot == OutputDirectory)"
+    },
     "AuthLevel": {
       "type": "parameter",
       "datatype": "choice",
@@ -37,6 +51,10 @@
     }
   },
   "sourceName": "HttpFunction",
+  "sources": [
+    { "condition": "(UseFunctionsFolder)", "source": "./", "target": "./" },
+    { "condition": "(!UseFunctionsFolder)", "source": "./src/functions/", "target": "./" }
+  ],
   "constraints": {
     "stack": {
       "type": "func-stack",
@@ -47,6 +65,7 @@
     }
   },
   "primaryOutputs": [
-    { "path": "src/functions/HttpFunction.js" }
+    { "condition": "(UseFunctionsFolder)", "path": "src/functions/HttpFunction.js" },
+    { "condition": "(!UseFunctionsFolder)", "path": "HttpFunction.js" }
   ]
 }
