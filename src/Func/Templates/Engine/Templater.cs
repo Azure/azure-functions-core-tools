@@ -24,6 +24,7 @@ internal sealed class Templater : IDisposable
 {
     private readonly EngineEnvironmentSettings _settings;
     private readonly TemplatePackageManager _packageManager;
+    private readonly TemplateNuGetInstallerFactory? _templateInstallerFactory;
     private bool _disposed;
 
     /// <summary>
@@ -43,6 +44,9 @@ internal sealed class Templater : IDisposable
         ArgumentNullException.ThrowIfNull(fileSystem);
 
         Context = context;
+        _templateInstallerFactory = components.Select(component => component.Instance)
+            .OfType<TemplateNuGetInstallerFactory>()
+            .SingleOrDefault();
         _settings = new(
             new FuncTemplateEngineHost(context, components, fileSystem),
             settingsLocation: settingsLocation,
@@ -285,7 +289,7 @@ internal sealed class Templater : IDisposable
     /// Installs a resolved NuGet template package, replacing any other installed version and recording its feed.
     /// </summary>
     /// <remarks>
-    /// The engine removes the previous version before downloading the new one, so a failed replacement leaves neither.
+    /// The replacement archive is acquired and verified before the engine removes the previous version.
     /// </remarks>
     /// <exception cref="TemplatePackageException">Installation failed.</exception>
     /// <exception cref="IOException">Access to local template storage failed.</exception>
@@ -297,13 +301,23 @@ internal sealed class Templater : IDisposable
         ArgumentNullException.ThrowIfNull(package);
 
         TemplateNuGetPackage? previous = await FindPackageAsync(package.Id, cancellationToken);
-        if (previous is not null && NuGetVersion.Parse(previous.Version!) == package.Version)
+        if (previous is not null && NuGetVersion.Parse(previous.Version) == package.Version && previous.Exists)
         {
-            if (previous.Exists)
-            {
-                return TemplatePackageInstallResult.AlreadyInstalled;
-            }
+            return TemplatePackageInstallResult.AlreadyInstalled;
+        }
 
+        using PreparedTemplatePackage prepared = await RequireTemplateInstallerFactory()
+            .PreparePackageAsync(package, cancellationToken);
+        return await InstallPreparedPackageAsync(package, previous, prepared, cancellationToken);
+    }
+
+    private async Task<TemplatePackageInstallResult> InstallPreparedPackageAsync(
+        TemplatePackageReference package, TemplateNuGetPackage? previous, PreparedTemplatePackage prepared,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (previous is not null && NuGetVersion.Parse(previous.Version) == package.Version && !previous.Exists)
+        {
             UninstallResult removed = (await previous.ManagedProvider.UninstallAsync([previous], cancellationToken)).Single();
             if (!removed.Success)
             {
@@ -311,9 +325,14 @@ internal sealed class Templater : IDisposable
             }
         }
 
-        InstallRequest request = new(previous?.Identifier ?? package.Id, package.Version.ToNormalizedString(),
-            details: new Dictionary<string, string> { [TemplateNuGetPackage.SourceKey] = package.Source });
+        Dictionary<string, string> details = new()
+        {
+            [TemplateNuGetPackage.SourceKey] = package.Source,
+            [PreparedTemplatePackage.InstallTokenKey] = prepared.Token.ToString("N"),
+        };
+        InstallRequest request = new(previous?.Identifier ?? package.Id, package.Version.ToNormalizedString(), details: details);
         IManagedTemplatePackageProvider provider = _packageManager.GetBuiltInManagedProvider(InstallationScope.Global);
+        cancellationToken.ThrowIfCancellationRequested();
         InstallResult result = (await provider.InstallAsync([request], cancellationToken)).Single();
         if (!result.Success)
         {
@@ -436,21 +455,31 @@ internal sealed class Templater : IDisposable
             return new(package.Identifier, package.Version, latestVersion, null, MissingArchive: missingArchive);
         }
 
-        string? failure;
+        TemplatePackageReference replacement = new(package.Identifier, NuGetVersion.Parse(latestVersion), package.Source);
+        PreparedTemplatePackage prepared;
         try
         {
-            UpdateResult updated = (await package.ManagedProvider.UpdateAsync(
-                [new UpdateRequest(package, latestVersion)], cancellationToken)).Single();
-            if (updated.Success)
-            {
-                return new(package.Identifier, package.Version, latestVersion, null, repaired, missingArchive);
-            }
-
-            failure = updated.ErrorMessage;
+            prepared = await RequireTemplateInstallerFactory().PreparePackageAsync(replacement, cancellationToken);
         }
         catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
         {
-            failure = ex.Message;
+            return new(package.Identifier, package.Version, null,
+                $"Could not verify replacement: {ex.Message} The installed version {package.Version} remains installed.",
+                repaired, missingArchive);
+        }
+
+        string? failure;
+        using (prepared)
+        {
+            try
+            {
+                await InstallPreparedPackageAsync(replacement, package, prepared, cancellationToken);
+                return new(package.Identifier, package.Version, latestVersion, null, repaired, missingArchive);
+            }
+            catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
+            {
+                failure = ex.Message;
+            }
         }
 
         return new(package.Identifier, package.Version, null,
@@ -461,4 +490,8 @@ internal sealed class Templater : IDisposable
     private async Task<TemplateNuGetPackage?> FindPackageAsync(string packageId, CancellationToken cancellationToken)
         => (await GetManagedPackagesAsync(cancellationToken)).OfType<TemplateNuGetPackage>()
             .SingleOrDefault(package => string.Equals(package.Identifier, packageId, StringComparison.OrdinalIgnoreCase));
+
+    private TemplateNuGetInstallerFactory RequireTemplateInstallerFactory()
+        => _templateInstallerFactory
+            ?? throw new InvalidOperationException("The template package installer is not registered.");
 }

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Security.Cryptography;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads.Discovery;
 using NuGet.Common;
 using NuGet.Packaging;
@@ -12,24 +13,7 @@ namespace Azure.Functions.Cli.Workloads.Install;
 
 internal class WorkloadPackageTrust : IWorkloadPackageTrust
 {
-    private static readonly IReadOnlyList<string> _trustedPublisherFingerprints =
-    [
-        "3F9001EA83C560D712C24CF213C3D312CB3BFF51EE89435D3430BD06B5D0EECE",
-        "AA12DA22A49BCE7D5C1AE64CC1F3D892F150DA76140F210ABD2CBFFCA2C18A27",
-        "566A31882BE208BE4422F7CFD66ED09F5D4524A5994F50CCC8B05EC0528C1353",
-        "9A1B131BEE0605433056A4EA3815478A8E177961A968C6C0027C1093D1FEB630",
-    ];
-
-    private static readonly IReadOnlyCollection<VerificationAllowListEntry> _trustedPublishers =
-        _trustedPublisherFingerprints
-            .Select(fingerprint => new CertificateHashAllowListEntry(
-                VerificationTarget.Author,
-                SignaturePlacement.PrimarySignature,
-                fingerprint,
-                NuGet.Common.HashAlgorithmName.SHA256))
-            .ToArray();
-
-    internal static IReadOnlyList<string> PublisherFingerprints => _trustedPublisherFingerprints;
+    internal static IReadOnlyList<string> PublisherFingerprints => PackageAuthorSignaturePolicy.PublisherFingerprints;
 
     public async Task<WorkloadPackageSnapshot> AcquireAsync(string path, bool allowUntrusted, CancellationToken cancellationToken)
     {
@@ -144,27 +128,11 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
     protected virtual PackageSignatureVerifier CreateVerifier(PrimarySignature signature)
     {
         ArgumentNullException.ThrowIfNull(signature);
-        return new([
-                new IntegrityVerificationProvider(),
-                new SignatureTrustAndValidityVerificationProvider(),
-                new AllowListVerificationProvider(_trustedPublishers, requireNonEmptyAllowList: true),
-            ]);
+        return PackageAuthorSignaturePolicy.CreateVerifier();
     }
 
     internal virtual SignedPackageVerifierSettings CreateVerifierSettings()
-        => new(
-            allowUnsigned: false,
-            allowIllegal: false,
-            allowUntrusted: false,
-            allowIgnoreTimestamp: false,
-            allowMultipleTimestamps: false,
-            allowNoTimestamp: true,
-            allowUnknownRevocation: false,
-            reportUnknownRevocation: true,
-            verificationTarget: VerificationTarget.Author,
-            signaturePlacement: SignaturePlacement.PrimarySignature,
-            repositoryCountersignatureVerificationBehavior: SignatureVerificationBehavior.Never,
-            revocationMode: RevocationMode.Online);
+        => PackageAuthorSignaturePolicy.CreateSettings();
 
     private static SignedPackageVerifierSettings CreateBypassVerifierSettings(VerificationTarget verificationTarget)
         => new(

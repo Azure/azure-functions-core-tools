@@ -231,12 +231,22 @@ Version resolution stays in `TemplateCatalog` over the resolved feed. The CLI
 refreshes version metadata rather than using the local NuGet cache. Package
 downloads use the cache, but retry once without it if the version is missing.
 The custom engine installer downloads that exact version and verifies the
-archive in-process before writing its managed package file. NuGet verifies the content
-integrity of a signed archive. Unsigned template packages are accepted, and
-publisher trust is not evaluated. This requires no .NET SDK. If a package has
+archive in-process before writing its managed package file. Template packages
+must have a valid primary author signature from a signing certificate whose
+SHA-256 fingerprint is on the [same publisher allowlist as workloads](../workload-publisher-trust.md).
+Unsigned packages and repository-only signatures are rejected. The workload
+package ID prefix and `--allow-untrusted` option do not apply to template
+packages. This check also applies to newly downloaded updates and repairs, but
+does not reverify archives already installed. No .NET SDK is required. If a package has
 no stable release, install fails with an error suggesting
 `--prerelease`; there is no warning followed by an implicit preview install.
 Use `--version` to request a specific prerelease.
+
+Publisher verification errors include the reason for rejection. If the signer
+isn't approved, use a package signed by an approved publisher. If the certificate
+chain isn't trusted, check the system certificate trust store. If certificate
+status can't be verified, check that your network or proxy allows access to
+certificate-status endpoints.
 
 If the download fails, including a stream that breaks partway through, install
 reports a download error naming the package, version, and feed. The CLI adds no
@@ -264,12 +274,14 @@ filename, including through filesystem normalization, so installing one can
 replace another's archive. Reopening the hive trusts and retains the engine's
 serialized mount path, as `dotnet new` does.
 
-The engine uninstalls an existing version before installing its replacement.
-Version and feed validation happen before invoking the managed provider, but
-download, integrity, or package-type failures can leave the old version removed.
-There is no backup, restore, forced reinstall, isolated template scan, or
-post-install template validation. Report failures and retry installation to
-recover; do not promise rollback.
+Before invoking the managed provider for a new install or update, the CLI
+downloads the exact replacement archive into temporary storage and verifies its
+identity, package type, signature, and publisher. Download and verification
+failures leave the installed version untouched. The provider still uninstalls
+the old version before storing and registering the verified replacement, so a
+storage or registration failure can leave the old version removed. There is no
+backup, restore, forced reinstall, isolated template scan, or post-install
+template validation.
 
 Installation does not execute authored post-actions or load package-supplied
 code components. A valid installed template is not necessarily compatible with
@@ -440,11 +452,12 @@ finishes. If an installed archive is missing, it first attempts to restore the
 recorded version from its recorded feed, then checks for updates. A failed repair,
 check, or update does not stop the remaining packages; any failure produces exit
 code 1. Cancellation stops processing, preserving results already reported.
-Updates use the engine's managed-provider update path. As with install
-replacement, a failed update can leave the prior version removed; no rollback
-is attempted. The failure message includes an install command pinned to the
-previously installed version and recorded `--source` so recovery does not
-resolve the same invalid replacement again.
+Updates verify the exact replacement archive before asking the managed
+provider to replace the installed version. If acquisition or verification
+fails, the current installation remains available. A later storage or
+registration failure may still remove it; check the installed templates and
+restore the previous version only from a source that provides a package signed
+by an approved publisher.
 
 ## Engine boundary and failure safety
 
@@ -457,16 +470,18 @@ internal. Do not maintain a second package registry or directly rewrite
 Microsoft.TemplateEngine's private persistence schema.
 
 Qualify the pinned engine's install, replacement, uninstall, and cache behavior
-with focused integration tests. Replacement removes the prior package before
-acquisition and verification, matching the engine's managed-provider semantics.
-Feed and version-resolution failures occur before replacement. Template
+with focused integration tests. The CLI acquires and verifies the exact
+replacement archive before invoking the managed provider; the provider removes
+the prior package before storing and registering that archive. Feed,
+version-resolution, download, and verification failures occur before
+replacement. Template
 operations do not coordinate concurrent CLI processes that share a CLI home,
 matching workload package operations. Avoid running template installs,
 uninstalls, or updates concurrently against the same home.
 
-If replacement or cancellation fails after mutation begins, the previous
-package may already be removed. Report the failure; there is no recovery
-transaction. Never report success after a failed registration.
+If replacement or cancellation fails after provider mutation begins, the
+previous package may already be removed. Report the failure; there is no
+recovery transaction. Never report success after a failed registration.
 
 Commands remain thin: parse a typed request, delegate to a service, and render
 through `IInteractionService`. Use narrow command-boundary catches for
@@ -492,8 +507,8 @@ Focused coverage must establish:
   uninstall.
 - Package identity and package-type checks without a pre-install template scan;
   engine-managed package storage and fresh
-  discovery after temporary download cleanup; signed and unsigned installs
-  without invoking an external SDK.
+  discovery after temporary download cleanup; unsigned and unapproved publisher
+  rejection without invoking an external SDK.
 - Single-feed resolution without `NuGet.Config` and source-independent no-op
   installs.
 - Serialized identity/version/source round trips, credential URL rejection,

@@ -3,6 +3,9 @@
 
 using System.Security.Cryptography;
 using System.Xml;
+using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Console;
+using NuGet.Common;
 using NuGet.Packaging;
 using NuGet.Packaging.Core;
 using NuGet.Packaging.Signing;
@@ -11,12 +14,12 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Templates.Packages;
 
 /// <summary>
-/// Verifies archive integrity and package identity without scanning template content.
+/// Verifies package identity, archive integrity, and publisher trust without scanning template content.
 /// </summary>
 internal class TemplatePackageVerifier
 {
     /// <summary>
-    /// Accepts unsigned archives, verifies signed content, and requires a matching FuncTemplate package.
+    /// Requires a matching FuncTemplate package signed by a trusted publisher.
     /// </summary>
     /// <exception cref="TemplatePackageException">The archive, signature, identity, or package types are invalid.</exception>
     public virtual async Task VerifyAsync(Stream archive, string packageId, NuGetVersion version, CancellationToken cancellationToken)
@@ -41,16 +44,7 @@ internal class TemplatePackageVerifier
                 throw new TemplatePackageException($"'{packageId}' must be a FuncTemplate package.");
             }
 
-            if (await reader.GetPrimarySignatureAsync(cancellationToken) is not null)
-            {
-                PackageSignatureVerifier verifier = new([new IntegrityVerificationProvider()]);
-                VerifySignaturesResult result = await verifier.VerifySignaturesAsync(
-                    reader, SignedPackageVerifierSettings.GetVerifyCommandDefaultPolicy(), cancellationToken);
-                if (!result.IsValid)
-                {
-                    throw new TemplatePackageException($"Template package '{packageId}' failed signed content integrity verification.");
-                }
-            }
+            await VerifyPublisherAsync(reader, packageId, cancellationToken);
         }
         catch (Exception ex) when (ex is CryptographicException or PackagingException or InvalidDataException or XmlException or ArgumentException)
         {
@@ -60,5 +54,49 @@ internal class TemplatePackageVerifier
         {
             archive.Position = 0;
         }
+    }
+
+    protected virtual async Task VerifyPublisherAsync(PackageArchiveReader reader, string packageId, CancellationToken cancellationToken)
+    {
+        PrimarySignature? signature = await reader.GetPrimarySignatureAsync(cancellationToken);
+        if (signature?.Type != SignatureType.Author)
+        {
+            throw new TemplatePackageException(
+                $"Template package '{packageId}' requires a primary author signature. Use a package signed by an approved publisher.");
+        }
+
+        VerifySignaturesResult result = await CreateVerifier().VerifySignaturesAsync(reader, CreateVerifierSettings(), cancellationToken);
+        if (!result.IsValid)
+        {
+            throw new TemplatePackageException(DescribeVerificationFailure(packageId, result));
+        }
+    }
+
+    protected virtual PackageSignatureVerifier CreateVerifier() => PackageAuthorSignaturePolicy.CreateVerifier();
+
+    protected virtual SignedPackageVerifierSettings CreateVerifierSettings() => PackageAuthorSignaturePolicy.CreateSettings();
+
+    private static string DescribeVerificationFailure(string packageId, VerifySignaturesResult result)
+    {
+        ILogMessage[] issues = [.. result.Results.SelectMany(verification => verification.GetErrorIssues())];
+        List<string> message = [$"Template package '{packageId}' failed publisher verification."];
+        message.AddRange(issues.Select(issue => DiagnosticUrlRedactor.RedactText(issue.Message)).Distinct());
+        bool publisherNotApproved = issues.Any(issue => issue.Code == NuGetLogCode.NU3034);
+        if (publisherNotApproved)
+        {
+            message.Add("Use a package signed by an approved publisher.");
+        }
+
+        if (issues.Any(issue => issue.Code is NuGetLogCode.NU3018 or NuGetLogCode.NU3028))
+        {
+            message.Add("If the signing certificate is not trusted, check your system certificate trust store. "
+                + "If certificate status could not be checked, verify that your network or proxy can reach certificate-status endpoints, then retry.");
+        }
+        else if (!publisherNotApproved)
+        {
+            message.Add("Obtain a fresh copy from the publisher and retry.");
+        }
+
+        return string.Join(" ", message);
     }
 }

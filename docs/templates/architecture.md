@@ -524,9 +524,10 @@ and returns a nonzero exit code if any fail; other packages are still processed.
 Workload template roots are not updated.
 `TemplateNuGetInstallerFactory` replaces the built-in `NuGetInstallerFactory`;
 its `IInstaller` / `ISerializableInstaller` implementation downloads through
-`TemplateCatalog`, verifies signed archive integrity and package identity/type,
-and writes the archive into the managed packages directory. Unsigned archives
-are accepted; only the `FuncTemplate` package type is allowed. No .NET SDK,
+`TemplateCatalog`, verifies package identity/type and the primary author
+signature using the publisher allowlist shared with workload installs, and writes the archive into
+the managed packages directory. Unsigned archives are rejected; only the
+`FuncTemplate` package type is allowed. No .NET SDK,
 template-content pre-scan, or separate provenance registry is needed.
 
 Acquisition resolves one feed: `--source`, then `FUNC_CLI_TEMPLATES_SOURCE`,
@@ -539,13 +540,14 @@ of current feed configuration. Stable packages select stable updates;
 prerelease packages include prerelease candidates. This follows the installer's
 existing policy, without a command-level prerelease override or check-only mode.
 
-The engine owns registration, storage, and discovery. Replacement follows the
-same behavior as `dotnet new install`: it uninstalls the old version before
-invoking the installer for its replacement. Version-resolution failures occur
-before replacement, but acquisition, verification, or package-type failures
-can leave the old package removed. There is no
-backup/restore, forced reinstall workaround, or isolated validation engine.
-Do not run concurrent template mutations against the same CLI home.
+The engine owns registration, storage, and discovery. Before invoking the
+managed provider, the CLI verifies the replacement archive and retains the
+seekable download stream. The installer consumes that same stream after the
+provider removes the old version. Acquisition, verification, or package-type failures therefore leave
+the existing package registered. Storage or registration failures after
+replacement begins can still remove it. There is no backup/restore, forced
+reinstall workaround, or isolated validation engine. Do not run concurrent
+template mutations against the same CLI home.
 
 Standalone packages use the CLI template hive and discovery path. Focused
 integration tests qualify cache refresh during install, replacement, and
@@ -568,7 +570,7 @@ This document defines the proposed initial contract. Archived task lists are not
 | `azfunc new app` | Stack-owned default selection only; optional additive adoption templates and CLI-owned configuration. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
 | Constraints | Native `func-stack` evaluation and shape validation protect `azfunc new app` and the selected `azfunc new` item; constraint-based item listing is separate. |
-| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `azfunc new install/uninstall/list/update` commands are shipped. `azfunc new search` defaults to a temporary repository-hosted index and can be configured separately from the install feed. |
+| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type, archive-integrity, and publisher checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `azfunc new install/uninstall/list/update` commands are shipped. `azfunc new search` defaults to a temporary repository-hosted index and can be configured separately from the install feed. |
 | Quickstarts | The `func quickstart` command has been removed. Template-first, multi-project, topology/action and browse proposals are deferred. |
 | Umbrella and producer pipeline | Preserve program and producer history, not a requirement to complete all historical changes before the first engine proof. Producer automation remains deferred. |
 

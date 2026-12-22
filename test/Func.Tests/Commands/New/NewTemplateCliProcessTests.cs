@@ -13,11 +13,9 @@ using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Tests.Templates.Packages;
-using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using NSubstitute;
-using NuGet.Configuration;
+using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Tests.Commands.New;
 
@@ -30,17 +28,29 @@ public sealed class NewTemplateCliProcessTests(ITestOutputHelper output) : IDisp
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     [Fact]
-    public async Task Install_SignedPackageFromExplicitSourceIsRegisteredWithItsFeed()
+    public async Task Install_RejectsPackageSignedByUnapprovedPublisher()
     {
-        byte[] archive = await TemplatePackageArchives.SignArchiveAsync(TemplatePackageArchives.MakeArchive());
+        (byte[] archive, _) = await TemplatePackageArchives.SignArchiveAsync(TemplatePackageArchives.MakeArchive());
         await using LoopbackTemplateFeed feed = new();
         feed.Add("1.0.0", archive);
         string home = Path.Combine(_root, "signed-home");
 
         var result = await RunCliAsync(home, ["new", "install", "test.templates", "--source", feed.Source, "--version", "1.0.0"]);
 
-        result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
-        await AssertCliPackageAsync(home, "1.0.0", feed.Source, archive);
+        result.ExitCode.Should().Be(1);
+        (result.StandardOutput + result.StandardError).Should().Contain("failed publisher verification")
+            .And.MatchRegex(@"certificate\s+is\s+not\s+trusted")
+            .And.MatchRegex(@"system\s+certificate\s+trust\s+store");
+        Directory.GetFiles(home, "*.nupkg", SearchOption.AllDirectories).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task List_ExistingPackageRemainsDiscoverable()
+    {
+        await using LoopbackTemplateFeed feed = new();
+        feed.Add("1.0.0", TemplatePackageArchives.MakeArchive());
+        string home = Path.Combine(_root, "existing-home");
+        await SeedPackageAsync(home, feed.Source);
         await File.WriteAllTextAsync(new CliConfigurationPathsOptions(home).VersionCachePath, "9999.0.0", TestContext.Current.CancellationToken);
 
         var listed = await RunCliAsync(home, ["new", "list", "--format", "json"]);
@@ -229,62 +239,59 @@ public sealed class NewTemplateCliProcessTests(ITestOutputHelper output) : IDisp
     }
 
     [Fact]
-    public async Task Update_UsesRecordedFeedReportsNoOpAndFailedReplacementWithoutRollback()
+    public async Task Update_UsesRecordedFeedAndRejectsUnsignedReplacement()
     {
         await using LoopbackTemplateFeed feed = new();
         feed.Add("1.0.0", TemplatePackageArchives.MakeArchive());
-        byte[] replacement = TemplatePackageArchives.MakeArchive("2.0.0");
-        feed.Add("2.0.0", replacement);
-        feed.Add("4.0.0-preview.1", TemplatePackageArchives.MakeArchive("4.0.0-preview.1"));
         string home = Path.Combine(_root, "update-home");
-        (await RunCliAsync(home, ["new", "install", "test.templates", "--version", "1.0.0", "--source", feed.Source]))
-            .ExitCode.Should().Be(0);
+        await SeedPackageAsync(home, feed.Source);
         Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SOURCE"] = CliProcessTestRunner.UnusedSource };
 
-        var updated = await RunCliAsync(home, ["new", "update", "TEST.TEMPLATES"], environment);
         var noOp = await RunCliAsync(home, ["new", "update"], environment);
 
-        updated.ExitCode.Should().Be(0, updated.StandardOutput + updated.StandardError);
-        updated.StandardOutput.Should().Contain("Updated template package 'test.templates' from 1.0.0 to 2.0.0.");
         noOp.ExitCode.Should().Be(0, noOp.StandardOutput + noOp.StandardError);
         noOp.StandardOutput.Should().Contain("is up to date");
-        await AssertCliPackageAsync(home, "2.0.0", feed.Source, replacement);
 
-        var listed = await RunCliAsync(home, ["new", "list", "--format", "json"]);
-
-        listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
-        using (var document = JsonDocument.Parse(listed.StandardOutput))
-        {
-            document.RootElement.EnumerateArray().Should().ContainSingle()
-                .Which.GetProperty("identity").GetString().Should().Be("Test.2.0.0");
-        }
-
-        feed.Add("3.0.0", TemplatePackageArchives.MakeArchive("3.0.0", types: "Other"));
-        var failed = await RunCliAsync(home, ["new", "update"], environment);
+        feed.Add("2.0.0", TemplatePackageArchives.MakeArchive("2.0.0"));
+        feed.Add("4.0.0-preview.1", TemplatePackageArchives.MakeArchive("4.0.0-preview.1"));
+        var failed = await RunCliAsync(home, ["new", "update", "TEST.TEMPLATES"], environment);
 
         failed.ExitCode.Should().Be(1, failed.StandardOutput + failed.StandardError);
-        (failed.StandardOutput + failed.StandardError).Should().Contain("previous version may have been removed")
-            .And.Contain("azfunc new install test.templates")
-            .And.Contain("--version 2.0.0")
-            .And.Contain(feed.Source);
-        using Templater templater = CreateFactory(home).Create(Context());
-        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
-
-        var recovered = await RunCliAsync(home,
-            ["new", "install", "test.templates", "--version", "2.0.0", "--source", feed.Source], environment);
-
-        recovered.ExitCode.Should().Be(0, recovered.StandardOutput + recovered.StandardError);
-        await AssertCliPackageAsync(home, "2.0.0", feed.Source, replacement);
+        (failed.StandardOutput + failed.StandardError).Should().Contain("requires a primary author")
+            .And.Contain("signature. Use a package signed by an approved publisher.")
+            .And.Contain("remains installed.");
+        Directory.GetFiles(home, "*.nupkg", SearchOption.AllDirectories).Should().ContainSingle();
+        var listed = await RunCliAsync(home, ["new", "list", "--format", "json"], environment);
+        listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
+        listed.StandardOutput.Should().Contain("Test.1.0.0");
     }
 
     [Fact]
-    public async Task Install_UsesConfiguredFeedAndFailedReplacementLeavesNothingUntilRetry()
+    public async Task Install_RejectsUnsignedReplacementWithoutRemovingInstalledVersion()
     {
         await using LoopbackTemplateFeed feed = new();
-        byte[] stable = TemplatePackageArchives.MakeArchive();
-        byte[] prerelease = TemplatePackageArchives.MakeArchive("3.0.0-preview.1");
-        feed.Add("1.0.0", stable);
-        feed.Add("3.0.0-preview.1", prerelease);
+        feed.Add("1.0.0", TemplatePackageArchives.MakeArchive());
+        feed.Add("2.0.0", TemplatePackageArchives.MakeArchive("2.0.0"));
+        string home = Path.Combine(_root, "install-replacement-home");
+        await SeedPackageAsync(home, feed.Source);
+
+        var result = await RunCliAsync(home,
+            ["new", "install", "test.templates", "--version", "2.0.0", "--source", feed.Source]);
+
+        result.ExitCode.Should().Be(1, result.StandardOutput + result.StandardError);
+        (result.StandardOutput + result.StandardError).Should().Contain("requires a primary author signature");
+        Directory.GetFiles(home, "*.nupkg", SearchOption.AllDirectories).Should().ContainSingle();
+        var listed = await RunCliAsync(home, ["new", "list", "--format", "json"]);
+        listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
+        listed.StandardOutput.Should().Contain("Test.1.0.0").And.NotContain("Test.2.0.0");
+    }
+
+    [Fact]
+    public async Task Install_UsesConfiguredFeedAndRejectsUnsignedPackages()
+    {
+        await using LoopbackTemplateFeed feed = new();
+        feed.Add("1.0.0", TemplatePackageArchives.MakeArchive());
+        feed.Add("3.0.0-preview.1", TemplatePackageArchives.MakeArchive("3.0.0-preview.1", types: "Dependency"));
         File.WriteAllText(Path.Combine(_root, "NuGet.Config"), $"""
             <configuration>
               <packageSources><clear /><add key="ignored" value="{CliProcessTestRunner.UnusedSource}" /></packageSources>
@@ -293,66 +300,39 @@ public sealed class NewTemplateCliProcessTests(ITestOutputHelper output) : IDisp
         string home = Path.Combine(_root, "cli-home");
         Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SOURCE"] = feed.Source };
 
-        (await RunCliAsync(home, ["new", "install", "test.templates"], environment)).ExitCode.Should().Be(0);
-        await AssertCliPackageAsync(home, "1.0.0", feed.Source, stable);
-        (await RunCliAsync(home, ["new", "install", "test.templates", "--prerelease"], environment)).ExitCode.Should().Be(0);
-        await AssertCliPackageAsync(home, "3.0.0-preview.1", feed.Source, prerelease);
-        feed.Add("2.0.0", TemplatePackageArchives.MakeArchive("2.0.0", types: "Dependency"));
+        var stable = await RunCliAsync(home, ["new", "install", "test.templates"], environment);
+        var prerelease = await RunCliAsync(home, ["new", "install", "test.templates", "--prerelease"], environment);
 
-        var failed = await RunCliAsync(home, ["new", "install", "test.templates", "--version", "2.0.0"], environment);
-
-        failed.ExitCode.Should().Be(1, failed.StandardOutput + failed.StandardError);
-        (failed.StandardOutput + failed.StandardError).Should().Contain("previous version may have been removed");
-        using (Templater templater = CreateFactory(home).Create(Context()))
-        {
-            (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
-        }
-
-        (await RunCliAsync(home, ["new", "install", "test.templates", "--version", "1.0.0"], environment)).ExitCode.Should().Be(0);
-        await AssertCliPackageAsync(home, "1.0.0", feed.Source, stable);
-        (await RunCliAsync(home, ["new", "uninstall", "test.templates"], environment)).ExitCode.Should().Be(0);
-        using (Templater templater = CreateFactory(home).Create(Context()))
-        {
-            (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
-        }
+        stable.ExitCode.Should().Be(1);
+        (stable.StandardOutput + stable.StandardError).Should().Contain("requires a primary author signature");
+        prerelease.ExitCode.Should().Be(1);
+        (prerelease.StandardOutput + prerelease.StandardError).Should().MatchRegex(@"must be a\s+FuncTemplate package");
+        Directory.GetFiles(home, "*.nupkg", SearchOption.AllDirectories).Should().BeEmpty();
     }
 
     private Task<CliProcessTestRunner.CliResult> RunCliAsync(string home, string[] args, IReadOnlyDictionary<string, string>? environment = null)
         => new CliProcessTestRunner(_output).RunAsync(
             _root, home, Path.Combine(_root, "workload-home"), _root, args, TestContext.Current.CancellationToken, environment);
 
-    private async Task AssertCliPackageAsync(string home, string version, string source, byte[] archive)
-    {
-        using Templater templater = CreateFactory(home).Create(Context());
-        var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
-        package.Should().BeOfType<TemplateNuGetPackage>();
-        package.Version.Should().Be(version);
-        package.IsLocalPackage.Should().BeFalse();
-        package.GetDetails().Should().Contain(TemplateNuGetPackage.SourceKey, source);
-        Path.GetFileName(package.MountPointUri).Should().Be($"test.templates.{version}.nupkg");
-        File.ReadAllBytes(package.MountPointUri).Should().Equal(archive);
-        (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
-            .Which.Identity.Should().Be($"Test.{version}");
-    }
-
-    private TemplateEngineContext Context() => new(WorkingDirectory.FromExplicit(_root));
-
-    private static ITemplaterFactory CreateFactory(string home)
+    private async Task SeedPackageAsync(string home, string source)
     {
         var workloads = Substitute.For<IWorkloadTemplateSource>();
         workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        return new ServiceCollection()
+        await using var services = new ServiceCollection()
             .AddSingleton<IFileSystem>(new PhysicalFileSystem())
+            .AddSingleton<IProcessEnvironment, ProcessEnvironment>()
             .AddSingleton(workloads)
             .AddSingleton(new CliConfigurationPathsOptions(home))
             .AddSingleton(Substitute.For<IInteractionService>())
+            .AddWorkloadCatalog()
             .AddTemplateCatalog()
-            .AddSingleton(Substitute.For<TemplateCatalog>(
-                Options.Create(new TemplateCatalogOptions()), (Func<PackageSource, NuGetProtocolSourceClient>)(_ => null!)))
+            .AddSingleton<TemplatePackageVerifier, FixtureTemplatePackageVerifier>()
             .AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>()
             .AddTemplating()
-            .BuildServiceProvider()
-            .GetRequiredService<ITemplaterFactory>();
+            .BuildServiceProvider();
+        var factory = services.GetRequiredService<ITemplaterFactory>();
+        using var templater = factory.Create(new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)));
+        await templater.InstallPackageAsync(new("test.templates", NuGetVersion.Parse("1.0.0"), source), TestContext.Current.CancellationToken);
     }
 
     /// <summary>
