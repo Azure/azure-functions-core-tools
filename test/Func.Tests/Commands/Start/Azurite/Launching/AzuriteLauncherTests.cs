@@ -15,14 +15,23 @@ namespace Azure.Functions.Cli.Tests.Commands.Start.Azurite.Launching;
 
 public class AzuriteLauncherTests
 {
-    [Fact]
-    public void CliEnvironmentOptions_ProcessHostArguments_DistinguishesHostFromAppHostByInvocationPath()
+    [Theory]
+    [InlineData("azfunc")]
+    [InlineData("./azfunc-link")]
+    public void CliEnvironmentOptions_ProcessHostArguments_AppHostInvocation_DoesNotPrependInvocationName(string invocationName)
     {
-        string appHost = Path.Combine(Path.GetTempPath(), "azfunc");
         string managedEntryPoint = Path.Combine(Path.GetTempPath(), "azfunc.dll");
 
-        CliEnvironmentOptions.GetProcessHostArguments(appHost, [appHost]).Should().BeEmpty();
-        CliEnvironmentOptions.GetProcessHostArguments(appHost, [managedEntryPoint]).Should().Equal(managedEntryPoint);
+        CliEnvironmentOptions.GetProcessHostArguments([invocationName, "run"], managedEntryPoint).Should().BeEmpty();
+        CliEnvironmentOptions.GetProcessHostArguments([invocationName, "run"], string.Empty).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void CliEnvironmentOptions_ProcessHostArguments_RuntimeHostInvocation_PrependsOnlyManagedEntryPoint()
+    {
+        string managedEntryPoint = Path.Combine(Path.GetTempPath(), "azfunc.dll");
+
+        CliEnvironmentOptions.GetProcessHostArguments([managedEntryPoint, "run"], managedEntryPoint).Should().Equal(managedEntryPoint);
     }
 
     [Fact]
