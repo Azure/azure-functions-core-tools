@@ -10,6 +10,9 @@ When the host returns a nonzero exit code without reporting an exception,
 `azfunc run --format=json` (`start` remains a command alias) emits one self-contained
 JSON object per line on stdout (newline-delimited JSON, NDJSON / JSON Lines).
 Records are not wrapped in an array; there are no commas between them.
+If parsing fails, including when workloads declare conflicting options, the CLI
+writes the diagnostic to stderr, leaves stdout empty, and exits with code 1.
+Explicit `--help` still prints human-readable help to stdout.
 See [`func-start-output-modes.md`](func-start-output-modes.md) for how JSON
 fits alongside the compact and plain renderers.
 

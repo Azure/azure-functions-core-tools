@@ -55,6 +55,8 @@ internal abstract class FuncCliCommand : Command
 
     internal virtual bool ReservesStandardOutput(ParseResult parseResult) => WritesJsonOutput(parseResult);
 
+    internal virtual bool SuppressParseErrorHelp(ParseResult parseResult) => ReservesStandardOutput(parseResult);
+
     internal virtual bool SuppressAdvisories(ParseResult parseResult)
     {
         ArgumentNullException.ThrowIfNull(parseResult);

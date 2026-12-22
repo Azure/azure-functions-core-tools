@@ -893,6 +893,70 @@ public sealed class CliHostFactoryTests(ITestOutputHelper output) : IDisposable
 
     [Theory]
     [Trait("Category", "Integration")]
+    [InlineData("run", "--format=json")]
+    [InlineData("start", "--format", "JSON", "--verbose")]
+    public async Task Program_ConflictingRunContributorsInJsonMode_ReportsOnlyOnStderr(params string[] args)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageConflictingStartContributorsAsync(token);
+        var paths = new Cli.Configuration.CliConfigurationPathsOptions(_home);
+        await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
+
+        var result = await new CliProcessTestRunner(output).RunAsync(_home, paths.Home, _home, _home, [.. args, "--offline"], token);
+
+        result.ExitCode.Should().Be(1);
+        result.StandardOutput.Should().BeEmpty();
+        result.StandardError.Should().Contain("Multiple start option contributors").And.Contain("comet").And.NotContain("Usage");
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
+    [InlineData("--port", "not-a-number")]
+    [InlineData("--portt")]
+    public async Task Program_RunJsonParseError_DoesNotWriteHelpOrSuggestionsToStdout(params string[] invalidArgs)
+    {
+        Directory.CreateDirectory(_home);
+
+        var result = await new CliProcessTestRunner(output).RunAsync(_home, _home, _home, _home,
+            ["run", ".", "--format=json", "--offline", .. invalidArgs], TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(1);
+        result.StandardOutput.Should().BeEmpty();
+        result.StandardError.Should().Contain(invalidArgs[^1]).And.NotContain("Usage");
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
+    [InlineData(0, "--format=json", "--help")]
+    [InlineData(1, "--format=plain")]
+    public async Task Program_ConflictingRunContributors_PreservesExplicitAndPlainTextHelp(int exitCode, params string[] args)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageConflictingStartContributorsAsync(token);
+
+        var result = await new CliProcessTestRunner(output).RunAsync(_home, _home, _home, _home, ["run", .. args], token);
+
+        result.ExitCode.Should().Be(exitCode);
+        result.StandardOutput.Should().Contain("azfunc run").And.Contain("--port");
+        if (exitCode == 0)
+        {
+            result.StandardError.Should().BeEmpty();
+        }
+        else
+        {
+            result.StandardError.Should().Contain("comet");
+        }
+    }
+
+    private async Task StageConflictingStartContributorsAsync(CancellationToken cancellationToken)
+    {
+        var stack = new StackDescriptor("comet", "native", "Comet");
+        await StageWorkloadAsync("first.fixture", ThrowingStartOptionsWorkloadType, stack, cancellationToken);
+        await StageWorkloadAsync("second.fixture", ThrowingStartOptionsWorkloadType, stack, cancellationToken);
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
     [InlineData(false, "run", "--format=json")]
     [InlineData(true, "run", "--format=json", "--verbose")]
     [InlineData(true, "--verbose", "start", "--format", "plain")]

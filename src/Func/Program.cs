@@ -105,9 +105,9 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
 
         activity?.SetCommandName(commandName);
 
-        if (reservesStandardOutput && commandParseResult.Errors.Count > 0)
+        if (commandParseResult.Errors.Count > 0 && selectedCommand?.SuppressParseErrorHelp(commandParseResult) is true)
         {
-            // The default parse-error action also prints human-readable help on stdout.
+            // The default parse-error action also prints human-readable help and typo suggestions on stdout.
             throw new CommandParsingException(
                 string.Join(Environment.NewLine, commandParseResult.Errors.Select(error => error.Message)));
         }

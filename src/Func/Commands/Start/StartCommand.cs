@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.CommandLine.Invocation;
 using System.Globalization;
 using Azure.Functions.Cli.Commands.Start;
 using Azure.Functions.Cli.Commands.Start.Azurite;
@@ -574,6 +575,14 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
         return Default;
     }
+
+    internal override bool WritesJsonOutput(ParseResult parseResult) => UsesJsonFormat(parseResult, FormatOption);
+
+    // Run streams NDJSON rather than a single JSON document with a failure envelope.
+    internal override bool ReservesStandardOutput(ParseResult parseResult) => false;
+
+    internal override bool SuppressParseErrorHelp(ParseResult parseResult) =>
+        parseResult.Action is ParseErrorAction && WritesJsonOutput(parseResult);
 
     // Every run format stops the host, workers and managed Azurite before returning, so it needs the whole shutdown,
     // not the parser's two-second limit. The bounded host and Azurite stop timeouts keep the wait finite.
