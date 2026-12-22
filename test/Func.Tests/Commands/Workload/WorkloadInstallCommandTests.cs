@@ -32,7 +32,7 @@ public class WorkloadInstallCommandTests
     private WorkloadUpdateCommand UpdateCommand() => new(_interaction, _installer, _store, _testCatalogOptions);
 
     private WorkloadPackageSource NewPackageSource() =>
-        new(_catalog, Substitute.For<IWorkloadPackageInspector>(), _testCatalogOptions);
+        new(_catalog, Substitute.For<IWorkloadPackageInspector>(), _testCatalogOptions, new BundleVersionChannelPolicy());
 
     private WorkloadInstallCommand NewInstall() =>
         new(_interaction, _installer, NewPackageSource(), _store, UpdateCommand(), _testCatalogOptions,
