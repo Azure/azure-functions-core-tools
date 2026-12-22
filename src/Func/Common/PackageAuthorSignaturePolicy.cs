@@ -21,17 +21,20 @@ internal static class PackageAuthorSignaturePolicy
 
     internal static PackageSignatureVerifier CreateVerifier(
         IEnumerable<string> publisherFingerprints, SignatureTrustAndValidityVerificationProvider certificateVerifier)
-        => new([
+    {
+        CertificateHashAllowListEntry[] publisherEntries = [.. publisherFingerprints.Select(fingerprint =>
+            new CertificateHashAllowListEntry(
+                VerificationTarget.Author,
+                SignaturePlacement.PrimarySignature,
+                fingerprint,
+                HashAlgorithmName.SHA256))];
+
+        return new([
             new IntegrityVerificationProvider(),
             certificateVerifier,
-            new AllowListVerificationProvider(
-                [.. publisherFingerprints.Select(fingerprint => new CertificateHashAllowListEntry(
-                    VerificationTarget.Author,
-                    SignaturePlacement.PrimarySignature,
-                    fingerprint,
-                    HashAlgorithmName.SHA256))],
-                requireNonEmptyAllowList: true),
+            new AllowListVerificationProvider(publisherEntries, requireNonEmptyAllowList: true),
         ]);
+    }
 
     internal static SignedPackageVerifierSettings CreateSettings(
         RevocationMode revocationMode = RevocationMode.Online, bool allowUnknownRevocation = false)

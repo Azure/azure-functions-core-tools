@@ -525,11 +525,13 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
     {
         await InstallForUpdateAsync("a.templates", "1.0.0");
         await InstallForUpdateAsync("b.templates", "1.0.0");
+        string missingArchivePath;
         using (Templater templater = _factory.Create(new(WorkingDirectory.FromExplicit(_root))))
         {
             var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken))
                 .Single(p => p.Identifier == "a.templates");
-            File.Delete(package.MountPointUri);
+            missingArchivePath = package.MountPointUri;
+            File.Delete(missingArchivePath);
         }
 
         _catalog.OpenPackageAsync("a.templates", NuGetVersion.Parse("1.0.0"), Feed, Arg.Any<CancellationToken>())
@@ -546,7 +548,8 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
         _interaction.Lines.Should().Contain(l => l.Contains("'b.templates' 1.0.0 is up to date"));
         using Templater reopened = _factory.Create(new(WorkingDirectory.FromExplicit(_root)));
         (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken))
-            .Should().NotContain(p => p.Identifier == "a.templates");
+            .Should().Contain(p => p.Identifier == "a.templates" && p.Version == "1.0.0");
+        File.Exists(missingArchivePath).Should().BeFalse();
         await _catalog.DidNotReceive().ResolveVersionAsync("a.templates", Arg.Is<string?>(v => v == null),
             Feed, Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
@@ -589,9 +592,8 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
         }
         else
         {
-            packages.Should().NotContain(p => p.Identifier == "a.templates");
-            _interaction.Lines.Should().Contain(l => l.Contains("previous version may have been removed")
-                && l.Contains("azfunc new install a.templates") && l.Contains("--source"));
+            packages.Should().Contain(p => p.Identifier == "a.templates" && p.Version == "1.0.0");
+            _interaction.Lines.Should().Contain(l => l.Contains("installed version 1.0.0 remains installed"));
         }
     }
 
@@ -859,7 +861,7 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Update_CancellationAfterFailedReplacementKeepsRecoveryGuidanceVisible()
+    public async Task Update_CancellationAfterFailedReplacementReportsPreservedVersion()
     {
         await InstallForUpdateAsync("a.templates", "1.0.0");
         await InstallForUpdateAsync("b.templates", "1.0.0");
@@ -882,8 +884,7 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
             new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
-        _interaction.Lines.Should().Contain(l => l.Contains("previous version may have been removed")
-            && l.Contains("azfunc new install a.templates --version 1.0.0") && l.Contains(Feed));
+        _interaction.Lines.Should().Contain(l => l.Contains("installed version 1.0.0 remains installed"));
     }
 
     [Fact]

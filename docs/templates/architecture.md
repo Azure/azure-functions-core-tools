@@ -540,13 +540,14 @@ of current feed configuration. Stable packages select stable updates;
 prerelease packages include prerelease candidates. This follows the installer's
 existing policy, without a command-level prerelease override or check-only mode.
 
-The engine owns registration, storage, and discovery. Replacement follows the
-same behavior as `dotnet new install`: it uninstalls the old version before
-invoking the installer for its replacement. Version-resolution failures occur
-before replacement, but acquisition, verification, or package-type failures
-can leave the old package removed. There is no
-backup/restore, forced reinstall workaround, or isolated validation engine.
-Do not run concurrent template mutations against the same CLI home.
+The engine owns registration, storage, and discovery. Before invoking the
+managed provider, the CLI stages and verifies the exact replacement archive;
+the installer consumes that same snapshot after the provider removes the old
+version. Acquisition, verification, or package-type failures therefore leave
+the existing package registered. Storage or registration failures after
+replacement begins can still remove it. There is no backup/restore, forced
+reinstall workaround, or isolated validation engine. Do not run concurrent
+template mutations against the same CLI home.
 
 Standalone packages use the CLI template hive and discovery path. Focused
 integration tests qualify cache refresh during install, replacement, and

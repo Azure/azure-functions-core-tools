@@ -278,12 +278,14 @@ filename, including through filesystem normalization, so installing one can
 replace another's archive. Reopening the hive trusts and retains the engine's
 serialized mount path, as `dotnet new` does.
 
-The engine uninstalls an existing version before installing its replacement.
-Version and feed validation happen before invoking the managed provider, but
-download, publisher verification, or package-type failures can leave the old version removed.
-There is no backup, restore, forced reinstall, isolated template scan, or
-post-install template validation. Report failures and retry installation to
-recover; do not promise rollback.
+Before invoking the managed provider for a new install or update, the CLI
+downloads the exact replacement archive into temporary storage and verifies its
+identity, package type, signature, and publisher. Download and verification
+failures leave the installed version untouched. The provider still uninstalls
+the old version before storing and registering the verified replacement, so a
+storage or registration failure can leave the old version removed. There is no
+backup, restore, forced reinstall, isolated template scan, or post-install
+template validation.
 
 Installation does not execute authored post-actions or load package-supplied
 code components. A valid installed template is not necessarily compatible with
@@ -454,11 +456,12 @@ finishes. If an installed archive is missing, it first attempts to restore the
 recorded version from its recorded feed, then checks for updates. A failed repair,
 check, or update does not stop the remaining packages; any failure produces exit
 code 1. Cancellation stops processing, preserving results already reported.
-Updates use the engine's managed-provider update path. As with install
-replacement, a failed update can leave the prior version removed; no rollback
-is attempted. The failure message includes an install command pinned to the
-previously installed version and recorded `--source` so recovery does not
-resolve the same invalid replacement again.
+Updates verify the exact replacement archive before asking the managed
+provider to replace the installed version. If acquisition or verification
+fails, the current installation remains available. A later storage or
+registration failure may still remove it; check the installed templates and
+restore the previous version only from a source that provides a package signed
+by an approved publisher.
 
 ## Engine boundary and failure safety
 
@@ -471,16 +474,18 @@ internal. Do not maintain a second package registry or directly rewrite
 Microsoft.TemplateEngine's private persistence schema.
 
 Qualify the pinned engine's install, replacement, uninstall, and cache behavior
-with focused integration tests. Replacement removes the prior package before
-acquisition and verification, matching the engine's managed-provider semantics.
-Feed and version-resolution failures occur before replacement. Template
+with focused integration tests. The CLI acquires and verifies the exact
+replacement archive before invoking the managed provider; the provider removes
+the prior package before storing and registering that archive. Feed,
+version-resolution, download, and verification failures occur before
+replacement. Template
 operations do not coordinate concurrent CLI processes that share a CLI home,
 matching workload package operations. Avoid running template installs,
 uninstalls, or updates concurrently against the same home.
 
-If replacement or cancellation fails after mutation begins, the previous
-package may already be removed. Report the failure; there is no recovery
-transaction. Never report success after a failed registration.
+If replacement or cancellation fails after provider mutation begins, the
+previous package may already be removed. Report the failure; there is no
+recovery transaction. Never report success after a failed registration.
 
 Commands remain thin: parse a typed request, delegate to a service, and render
 through `IInteractionService`. Use narrow command-boundary catches for

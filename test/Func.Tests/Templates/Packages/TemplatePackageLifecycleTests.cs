@@ -176,25 +176,28 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Install_FailedReplacementRemovesPriorVersionWithoutRestoringIt()
+    public async Task Install_RejectsInvalidReplacementAndPreservesPriorVersion()
     {
         await InstallAsync();
-        var previousPath = (await ReadPackageAsync()).MountPointUri;
-        _catalog.FailDownload = true;
+        TemplateNuGetPackage previous = (await ReadPackageAsync()).Should().BeOfType<TemplateNuGetPackage>().Subject;
+        string previousPath = previous.MountPointUri;
+        _catalog.Archive = MakeArchive("2.0.0", types: "Other");
 
         Func<Task> act = () => InstallAsync("2.0.0");
 
-        await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*previous version may have been removed*");
-        File.Exists(previousPath).Should().BeFalse();
+        await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*must be a FuncTemplate package*");
+        File.Exists(previousPath).Should().BeTrue();
         using var templater = CreateTemplater();
-        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
-        (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().BeEmpty();
+        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
+            .Which.Version.Should().Be("1.0.0");
+        (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
+            .Which.Identity.Should().Be("Test.1.0.0");
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Install_RetryAfterFailedReplacementRestoresOriginalVersion(bool reopen)
+    public async Task Install_RetryAfterFailedPreflightKeepsOriginalVersion(bool reopen)
     {
         using var templater = CreateTemplater();
         await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
@@ -203,20 +206,24 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         _catalog.FailDownload = true;
         Func<Task> replace = () => templater.InstallPackageAsync(Reference("2.0.0"), TestContext.Current.CancellationToken);
         await replace.Should().ThrowAsync<TemplatePackageException>();
-        File.Exists(path).Should().BeFalse();
-        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        File.Exists(path).Should().BeTrue();
+        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
+            .Which.Version.Should().Be("1.0.0");
+        (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
+            .Which.Identity.Should().Be("Test.1.0.0");
         _catalog.FailDownload = false;
+        _catalog.Archive = MakeArchive("2.0.0");
         using var reopened = reopen ? CreateTemplater() : null;
         var retryTemplater = reopened ?? templater;
 
-        var result = await retryTemplater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
+        var result = await retryTemplater.InstallPackageAsync(Reference("2.0.0"), TestContext.Current.CancellationToken);
 
         result.Should().Be(TemplatePackageInstallResult.Installed);
         (await retryTemplater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
-            .Which.Version.Should().Be("1.0.0");
-        File.Exists(path).Should().BeTrue();
+            .Which.Version.Should().Be("2.0.0");
+        File.Exists(path).Should().BeFalse();
         (await retryTemplater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
-            .Which.Identity.Should().Be("Test.1.0.0");
+            .Which.Identity.Should().Be("Test.2.0.0");
         using var verification = CreateTemplater();
         (await verification.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle();
         (await verification.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle();
@@ -262,8 +269,9 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
         Func<Task> repair = () => templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
 
-        await repair.Should().ThrowAsync<TemplatePackageException>().WithMessage("*Feed unavailable*retry installation*");
-        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        await repair.Should().ThrowAsync<TemplatePackageException>().WithMessage("*Feed unavailable*Check --source*");
+        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
+            .Which.Version.Should().Be("1.0.0");
         File.Exists(path).Should().BeFalse();
         _catalog.FailDownload = false;
         (await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken))
@@ -285,7 +293,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
         await repair.Should().ThrowAsync<TemplatePackageException>().WithMessage("*Could not repair*Cannot remove*");
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle();
-        _catalog.Downloads.Should().HaveCount(1);
+        _catalog.Downloads.Should().HaveCount(2);
     }
 
     [Fact]

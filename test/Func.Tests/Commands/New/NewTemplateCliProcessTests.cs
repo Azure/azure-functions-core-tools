@@ -257,11 +257,33 @@ public sealed class NewTemplateCliProcessTests(ITestOutputHelper output) : IDisp
         var failed = await RunCliAsync(home, ["new", "update", "TEST.TEMPLATES"], environment);
 
         failed.ExitCode.Should().Be(1, failed.StandardOutput + failed.StandardError);
-        (failed.StandardOutput + failed.StandardError).Should().Contain("previous version may have been removed")
-            .And.Contain("requires a primary author signature")
-            .And.MatchRegex(@"azfunc\s+new\s+install\s+test\.templates\s+--version\s+1\.0\.0")
-            .And.Contain(feed.Source);
-        Directory.GetFiles(home, "*.nupkg", SearchOption.AllDirectories).Should().BeEmpty();
+        (failed.StandardOutput + failed.StandardError).Should().Contain("requires a primary author")
+            .And.Contain("signature. Use a package signed by an approved publisher.")
+            .And.Contain("remains installed.");
+        Directory.GetFiles(home, "*.nupkg", SearchOption.AllDirectories).Should().ContainSingle();
+        var listed = await RunCliAsync(home, ["new", "list", "--format", "json"], environment);
+        listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
+        listed.StandardOutput.Should().Contain("Test.1.0.0");
+    }
+
+    [Fact]
+    public async Task Install_RejectsUnsignedReplacementWithoutRemovingInstalledVersion()
+    {
+        await using LoopbackTemplateFeed feed = new();
+        feed.Add("1.0.0", TemplatePackageArchives.MakeArchive());
+        feed.Add("2.0.0", TemplatePackageArchives.MakeArchive("2.0.0"));
+        string home = Path.Combine(_root, "install-replacement-home");
+        await SeedPackageAsync(home, feed.Source);
+
+        var result = await RunCliAsync(home,
+            ["new", "install", "test.templates", "--version", "2.0.0", "--source", feed.Source]);
+
+        result.ExitCode.Should().Be(1, result.StandardOutput + result.StandardError);
+        (result.StandardOutput + result.StandardError).Should().Contain("requires a primary author signature");
+        Directory.GetFiles(home, "*.nupkg", SearchOption.AllDirectories).Should().ContainSingle();
+        var listed = await RunCliAsync(home, ["new", "list", "--format", "json"]);
+        listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
+        listed.StandardOutput.Should().Contain("Test.1.0.0").And.NotContain("Test.2.0.0");
     }
 
     [Fact]
