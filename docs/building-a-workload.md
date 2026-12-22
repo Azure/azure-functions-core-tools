@@ -134,7 +134,19 @@ Set `RuntimeIdentifiers` when a workload's payload differs by platform. The Work
 
 Users install, update, uninstall, and list the pointer identity. The CLI records the selected physical implementation and RID as ownership details; `azfunc workload list --format json` exposes both logical and physical package IDs.
 
-> **Pack scope.** The package must contain the publish output (workload `.dll`, `.deps.json`, optional `.pdb`, every transitive managed dependency, and any `runtimes/<rid>/` assets the dependencies ship). Use the Workload SDK's `PackAsWorkload` targets rather than manually copying only the primary assembly when a workload has a runtime dependency closure.
+Use the repository's `PackAsWorkload` targets to generate `workload.json` and put the
+entry assembly and private dependencies under `tools/any` or `tools/<rid>`. Test
+the actual package and publish output. Unlike the build directory, neither layout
+guarantees a `.deps.json` next to the entry assembly.
+
+To build against a packed contract, use a `PackageReference` to
+`Azure.Functions.Cli.Abstractions` with `PrivateAssets="all"` and
+`ExcludeAssets="runtime"` instead of the project reference above. Use the
+matching `eng/build/Workloads` targets and SDK tasks from this repository.
+`System.CommandLine` is no longer a shared contract assembly or a transitive
+dependency of Abstractions. If your implementation uses it privately, reference
+it directly and include its runtime assets. Neither the command nor the start
+contributor API requires that reference.
 
 Add a sibling `Directory.Version.props` for the workload version:
 
@@ -609,15 +621,77 @@ user's permissions.
 
 ## Reading Workload-Specific Options
 
-For init, put workload-specific parameters and aliases in template metadata. The CLI
+For `azfunc new app`, put workload-specific parameters and aliases in template metadata. The CLI
 binds them to the selected template; the stack selector never receives a `ParseResult`.
 
-`azfunc run` / `azfunc start` still groups contributed options under `Stack.Descriptor.DisplayName`.
-Stack headings follow the general `Options` section in ordinal, case-insensitive
-alphabetical order; options within each group retain their registration order.
-Return canonical options from the start registry so shared options remain general.
+For `azfunc run` and its `start` alias, register at most one contributor per stack ID,
+using the same stack instance as your project factory. For the example above, add
+`builder.Services.AddSingleton<IStartHostOptionContributor, NodeStartOptions>()`
+in `NodeWorkload.Configure`.
 
-In `IStartHostOptionContributor.Configure`, add values needed for project preparation to `StartHostConfiguration.Items`. The CLI copies only the matching stack's entries to `FunctionsProjectHostRunContext.Items` for `PrepareForHostRunAsync`; it does not add them to the host or worker environment. Only one start option contributor may register for a given stack ID.
+```csharp
+using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Projects;
+
+namespace Azure.Functions.Cli.Workloads.Node;
+
+internal sealed class NodeStartOptions(NodeProjectStack stack) : IStartHostOptionContributor
+{
+    private static readonly FuncCommandOption<bool> _noSync = new("--no-sync", null, "Skip dependency synchronization.");
+
+    public IProjectStack Stack { get; } = stack ?? throw new ArgumentNullException(nameof(stack));
+    public IReadOnlyList<FuncCommandOption> Options { get; } = [_noSync];
+
+    public StartHostConfiguration Configure(IFuncCommandOptionValues options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!options.GetValue(_noSync))
+        {
+            return StartHostConfiguration.Empty;
+        }
+
+        var configuration = new StartHostConfiguration();
+        configuration.Items.Add("node:sync-mode", "disabled");
+        return configuration;
+    }
+}
+```
+
+**Migrating a contributor:** Replace `GetStartOptions(StartOptionRegistry)` with
+`Options`, replace `Configure(ParseResult)` with `Configure(IFuncCommandOptionValues)`,
+and rebuild. Declare a `FuncCommandOption<T>` once and pass that exact instance
+to `GetValue`, even for shared options. A new descriptor with the same name is
+not a valid key. The reader is valid only during `Configure`; it cannot read
+positional arguments or undeclared options. Descriptors support one short name,
+not custom parsers, validators, or completions.
+
+Declare `run` options without an explicit default, even when only one stack
+uses the option. Apply stack-specific defaults in `Configure`. For example,
+declare `new FuncCommandOption<int?>("--limit", "-l", "Limit")` and use
+`options.GetValue(_limit) ?? 12` to preserve an explicit `--limit 0`.
+Options on a workload's own `FuncCommand` can still declare defaults.
+
+Stacks can share a name when the type and short name agree. Conflicts are errors
+regardless of registration order. Contributors cannot use inherited global option
+names or aliases such as `--verbose`, `--help`, or `-h`, even with the same type.
+
+To reuse a built-in `run` option, declare its primary name and type without a
+new alias. For example, `new FuncCommandOption<int?>("--port", null, "Port")`
+reads `null` when omitted, before the CLI applies settings. A contributor reading
+`--functions` as `string[]?` receives `null` when the option is omitted and an
+empty array when `--functions` is supplied without any names.
+
+Built-in and shared options appear once in general help. Other options appear in declaration order
+under `Stack.Descriptor.DisplayName`, with stack headings sorted in ordinal,
+case-insensitive alphabetical order.
+
+The CLI calls `Configure` before resolving the project. It copies only the matching
+stack's `StartHostConfiguration.Items` to `FunctionsProjectHostRunContext.Items`
+for `PrepareForHostRunAsync`; it does not add them to the host or worker environment.
+
+For `ArgumentException` or `InvalidOperationException` from `Configure`, the CLI
+writes the stack ID and error message to stderr, adding the full exception there only with `--verbose`.
+For `GracefulException`, it uses only the verbose detail supplied by the workload.
 
 Project factories receive `ProjectCreationContext.WorkingDirectory` as an `IDirectory`; return that entry from `FunctionsProject.WorkingDirectory`. If preparation changes `FunctionsProjectHostRunContext.StartupDirectory` (for example, to a build output directory), resolve that entry through the project's filesystem. Workloads that used `WorkingDirectory.Info` or `DirectoryInfo` in these contracts must update their implementations and rebuild.
 

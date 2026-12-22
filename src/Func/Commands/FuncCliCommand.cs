@@ -55,6 +55,8 @@ internal abstract class FuncCliCommand : Command
 
     internal virtual bool ReservesStandardOutput(ParseResult parseResult) => WritesJsonOutput(parseResult);
 
+    internal virtual bool SuppressParseErrorHelp(ParseResult parseResult) => ReservesStandardOutput(parseResult);
+
     internal virtual bool SuppressAdvisories(ParseResult parseResult)
     {
         ArgumentNullException.ThrowIfNull(parseResult);
@@ -80,6 +82,23 @@ internal abstract class FuncCliCommand : Command
     /// parse some options only on a selected route add them here so they stay documented.
     /// </summary>
     internal virtual IEnumerable<Option> GetHelpOptions() => Options;
+
+    /// <summary>
+    /// Returns local options other than <paramref name="excludedOptions"/> and recursive options inherited from parent commands.
+    /// </summary>
+    protected IReadOnlyList<Option> GetReservedOptions(IReadOnlyCollection<Option> excludedOptions)
+    {
+        ArgumentNullException.ThrowIfNull(excludedOptions);
+
+        List<Option> options = [.. Options.Where(option => !excludedOptions.Contains(option))];
+        for (Command? parent = Parents.OfType<Command>().FirstOrDefault(); parent is not null;
+            parent = parent.Parents.OfType<Command>().FirstOrDefault())
+        {
+            options.AddRange(parent.Options.Where(option => option.Recursive));
+        }
+
+        return options;
+    }
 
     internal virtual Task<int> ShowHelpAsync(ParseResult parseResult, HelpCommand help, CancellationToken cancellationToken)
     {

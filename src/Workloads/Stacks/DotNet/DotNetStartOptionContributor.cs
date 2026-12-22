@@ -1,7 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.CommandLine;
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.DotNet;
@@ -33,48 +33,28 @@ internal sealed class DotNetStartOptionContributor(DotNetProjectStack stack) : I
     internal const string DebuggerWaitNotice =
         "The .NET isolated worker will pause on startup until a debugger attaches.";
 
+    private static readonly FuncCommandOption<bool> _debugOption =
+        new("--dotnet-isolated-debug", null, "Pauses the .NET Worker process on startup until a debugger is attached.");
+
+    private static readonly FuncCommandOption<bool> _jsonOutputOption =
+        new("--enable-json-output", null, "Emit JSON line output from the .NET worker when applicable.");
+
+    private static readonly FuncCommandOption<string?> _jsonOutputFileOption =
+        new("--json-output-file", null, "Path to a file that receives the JSON output (implies --enable-json-output).");
+
     public IProjectStack Stack { get; } = stack ?? throw new ArgumentNullException(nameof(stack));
 
-    public Option<bool> DotNetIsolatedDebugOption { get; } = new("--dotnet-isolated-debug")
+    public IReadOnlyList<FuncCommandOption> Options { get; } = [_debugOption, _jsonOutputOption, _jsonOutputFileOption];
+
+    public StartHostConfiguration Configure(IFuncCommandOptionValues options)
     {
-        Description = "Pauses the .NET Worker process on startup until a debugger is attached."
-    };
+        ArgumentNullException.ThrowIfNull(options);
 
-    public Option<bool> EnableJsonOutputOption { get; } = new("--enable-json-output")
-    {
-        Description = "Emit JSON line output from the .NET worker when applicable."
-    };
-
-    public Option<string?> JsonOutputFileOption { get; } = new("--json-output-file")
-    {
-        Description = "Path to a file that receives the JSON output (implies --enable-json-output)."
-    };
-
-    // Canonical option instances returned by the registry. Set after GetStartOptions is called.
-    private Option<bool> _debugOption = null!;
-    private Option<bool> _jsonOutputOption = null!;
-    private Option<string?> _jsonOutputFileOption = null!;
-
-    public IReadOnlyList<Option> GetStartOptions(StartOptionRegistry registry)
-    {
-        ArgumentNullException.ThrowIfNull(registry);
-
-        _debugOption = registry.GetOrAdd(DotNetIsolatedDebugOption);
-        _jsonOutputOption = registry.GetOrAdd(EnableJsonOutputOption);
-        _jsonOutputFileOption = registry.GetOrAdd(JsonOutputFileOption);
-
-        return [_debugOption, _jsonOutputOption, _jsonOutputFileOption];
-    }
-
-    public StartHostConfiguration Configure(ParseResult parseResult)
-    {
-        ArgumentNullException.ThrowIfNull(parseResult);
-
-        bool debug = parseResult.GetValue(_debugOption);
-        string? jsonOutputFile = parseResult.GetValue(_jsonOutputFileOption);
+        bool debug = options.GetValue(_debugOption);
+        string? jsonOutputFile = options.GetValue(_jsonOutputFileOption);
 
         // A JSON output file only makes sense alongside JSON output, so requesting one turns it on.
-        bool jsonOutput = parseResult.GetValue(_jsonOutputOption) || !string.IsNullOrWhiteSpace(jsonOutputFile);
+        bool jsonOutput = options.GetValue(_jsonOutputOption) || !string.IsNullOrWhiteSpace(jsonOutputFile);
 
         if (!debug && !jsonOutput)
         {

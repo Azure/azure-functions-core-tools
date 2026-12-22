@@ -14,16 +14,9 @@ namespace Azure.Functions.Cli.Commands;
 /// <see cref="FuncCommand.Arguments"/>. Two distinct descriptors with identical
 /// fields are treated as different keys.
 /// </summary>
-public abstract class FuncCommandInvocationContext
+public abstract class FuncCommandInvocationContext : IFuncCommandOptionValues
 {
-    /// <summary>Reads the parsed value of a typed option.</summary>
-    /// <returns>
-    /// The parsed value when supplied on the command line, the option's
-    /// <see cref="FuncCommandOption{T}.DefaultValue"/> when not supplied and a default
-    /// was declared, or <c>default(T)</c> otherwise.
-    /// </returns>
-    /// <exception cref="ArgumentException">The option was not declared on the
-    /// command being executed.</exception>
+    /// <inheritdoc />
     public abstract T? GetValue<T>(FuncCommandOption<T> option);
 
     /// <summary>Reads the parsed value of a typed positional argument.</summary>

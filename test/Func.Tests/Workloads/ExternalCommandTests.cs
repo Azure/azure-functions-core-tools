@@ -210,6 +210,28 @@ public class ExternalCommandTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_OmittedCollectionOptions_PreserveDeclaredDefaults()
+    {
+        var include = new FuncCommandOption<string[]?>("--include", null, "Included files", defaultValue: null);
+        var exclude = new FuncCommandOption<string[]>("--exclude", null, "Excluded files", defaultValue: ["*.tmp"]);
+        string[]? included = [];
+        string[]? excluded = null;
+        var source = new TestWorkloads.StubFuncCommand("deploy", options: [include, exclude], execute: (ctx, _) =>
+        {
+            included = ctx.GetValue(include);
+            excluded = ctx.GetValue(exclude);
+            return Task.FromResult(0);
+        });
+        var external = new ExternalCommand(TestWorkloads.CreateInfo(), source);
+
+        var exit = await external.Parse(string.Empty).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exit.Should().Be(0);
+        included.Should().BeNull();
+        excluded.Should().Equal("*.tmp");
+    }
+
+    [Fact]
     public async Task ExecuteAsync_GetValue_UsesReferenceIdentityOnDescriptor()
     {
         var declared = new FuncCommandOption<string>("--name", null, "Name");

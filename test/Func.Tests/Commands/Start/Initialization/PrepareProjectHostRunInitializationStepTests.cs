@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.CommandLine;
 using System.Text.Json;
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Commands.Start.Initialization;
@@ -354,19 +353,17 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
-    public async Task ParsedItems_ReachOnlyMatchingProjectWithoutEnteringEnvironment(bool offline, bool noBuild)
+    public async Task StackItems_ReachOnlyMatchingProjectWithoutEnteringEnvironment(bool offline, bool noBuild)
     {
         SetLocalSettings([]);
-        var command = new RootCommand();
-        var registry = new StartOptionRegistry(command);
-        var contributor = new FakeOptionContributor();
-        contributor.GetStartOptions(registry);
-        StartHostConfiguration configuration = contributor.Configure(command.Parse("--no-sync"));
+        var configuration = new StartHostConfiguration();
+        configuration.Items.Add<IFakePreparationOptions>(new FakePreparationOptions(true));
+        configuration.Items.Add("sync-mode", "disabled");
         var otherItems = new FunctionsProjectItems();
         otherItems.Add<IFakePreparationOptions>(new FakePreparationOptions(false));
         var configurations = new Dictionary<IProjectStack, StartHostConfiguration>(ReferenceEqualityComparer.Instance)
         {
-            [contributor.Stack] = configuration,
+            [FakeProject.NodeStack] = configuration,
             [new TestProjectStack("other", "Other")] = new StartHostConfiguration { Items = otherItems },
         };
         var project = new FakeProject(_projectDir);
@@ -380,7 +377,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         project.ObservedContext.Items.Should().NotBeSameAs(configuration.Items);
         project.ObservedContext.Offline.Should().Be(offline);
         project.ObservedContext.SkipBuild.Should().Be(noBuild);
-        project.ObservedContext.EnvironmentVariables.Keys.Should().NotContain("--no-sync");
+        project.ObservedContext.EnvironmentVariables.Keys.Should().NotContain("sync-mode");
     }
 
     [Fact]
@@ -486,23 +483,6 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     }
 
     private sealed record FakePreparationOptions(bool NoSync) : IFakePreparationOptions;
-
-    private sealed class FakeOptionContributor : IStartHostOptionContributor
-    {
-        private readonly Option<bool> _noSync = new("--no-sync");
-
-        public IProjectStack Stack => FakeProject.NodeStack;
-
-        public IReadOnlyList<Option> GetStartOptions(StartOptionRegistry registry) => [registry.GetOrAdd(_noSync)];
-
-        public StartHostConfiguration Configure(ParseResult parseResult)
-        {
-            var items = new FunctionsProjectItems();
-            items.Add<IFakePreparationOptions>(new FakePreparationOptions(parseResult.GetValue(_noSync)));
-            items.Add("sync-mode", "disabled");
-            return new StartHostConfiguration { Items = items };
-        }
-    }
 
     private sealed class ReportingProject(string directory) : FakeProject(directory)
     {

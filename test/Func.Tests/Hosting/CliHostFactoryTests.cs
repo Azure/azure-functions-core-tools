@@ -8,6 +8,7 @@ using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Loading;
@@ -27,11 +28,12 @@ namespace Azure.Functions.Cli.Tests.Hosting;
 /// loader expects is
 /// <c>&lt;Home&gt;/workloads.json</c> + <c>&lt;Home&gt;/workloads/&lt;pkg&gt;/&lt;ver&gt;/tools/any/&lt;asm&gt;.dll</c>.
 /// </summary>
-public sealed class CliHostFactoryTests : IDisposable
+public sealed class CliHostFactoryTests(ITestOutputHelper output) : IDisposable
 {
     private const string FixtureAssembly = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.dll";
     private const string CommandWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.StubWorkload";
     private const string StackWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.StackWorkload";
+    private const string ThrowingStartOptionsWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.ThrowingStartOptionsWorkload";
     private const string ThrowingWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.ThrowingWorkload";
 
     private readonly string _home = Path.Combine(Path.GetTempPath(), "func-cli-tests", Guid.NewGuid().ToString("N"));
@@ -75,6 +77,36 @@ public sealed class CliHostFactoryTests : IDisposable
         provider.GetRequiredService<Azure.Functions.Cli.Common.IFileSystem>()
             .Should().BeOfType<Azure.Functions.Cli.Common.PhysicalFileSystem>();
     }
+
+    [Fact]
+    public void WorkloadContracts_DoNotReferenceHostImplementationLibraries()
+    {
+        typeof(Workload).Assembly.GetReferencedAssemblies().Should().NotContain(assembly => IsHostImplementation(assembly.Name!));
+    }
+
+    [Fact]
+    public async Task CreateBuilder_DoesNotExposeHostImplementationTypesAsServices()
+    {
+        var builder = CreateBuilderWithHome(new TestInteractionService(), _home);
+        builder.Services.Select(descriptor => descriptor.ServiceType).Should().NotContain(type => ExposesImplementation(type));
+
+        await builder.RegisterWorkloadsAsync(TestContext.Current.CancellationToken);
+        await using var provider = builder.Services.BuildServiceProvider();
+
+        provider.GetRequiredService<ITemplaterFactory>().Should().BeOfType<TemplaterFactory>();
+        provider.GetService<Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem.IPhysicalFileSystem>().Should().BeNull();
+    }
+
+    private static bool ExposesImplementation(Type type) =>
+        IsHostImplementation(type.Assembly.GetName().Name!)
+        || type.GetGenericArguments().Any(ExposesImplementation)
+        || (type.GetElementType() is Type element && ExposesImplementation(element));
+
+    private static bool IsHostImplementation(string assembly) =>
+        assembly is "System.CommandLine" or "Spectre.Console" or "Microsoft.TemplateEngine"
+        || assembly.StartsWith("System.CommandLine.", StringComparison.Ordinal)
+        || assembly.StartsWith("Spectre.Console.", StringComparison.Ordinal)
+        || assembly.StartsWith("Microsoft.TemplateEngine.", StringComparison.Ordinal);
 
     [Fact]
     public void CreateBuilder_RegistersInstalledProjectStackCatalog()
@@ -857,6 +889,91 @@ public sealed class CliHostFactoryTests : IDisposable
 
         // Built-ins must still be there: a single misbehaving workload cannot brick the CLI.
         rootCommand.Subcommands.Should().Contain(c => string.Equals(c.Name, "version", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
+    [InlineData("run", "--format=json")]
+    [InlineData("start", "--format", "JSON", "--verbose")]
+    public async Task Program_ConflictingRunContributorsInJsonMode_ReportsOnlyOnStderr(params string[] args)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageConflictingStartContributorsAsync(token);
+        var paths = new Cli.Configuration.CliConfigurationPathsOptions(_home);
+        await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
+
+        var result = await new CliProcessTestRunner(output).RunAsync(_home, paths.Home, _home, _home, [.. args, "--offline"], token);
+
+        result.ExitCode.Should().Be(1);
+        result.StandardOutput.Should().BeEmpty();
+        result.StandardError.Should().Contain("Multiple start option contributors").And.Contain("comet").And.NotContain("Usage");
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
+    [InlineData("--port", "not-a-number")]
+    [InlineData("--portt")]
+    public async Task Program_RunJsonParseError_DoesNotWriteHelpOrSuggestionsToStdout(params string[] invalidArgs)
+    {
+        Directory.CreateDirectory(_home);
+
+        var result = await new CliProcessTestRunner(output).RunAsync(_home, _home, _home, _home,
+            ["run", ".", "--format=json", "--offline", .. invalidArgs], TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(1);
+        result.StandardOutput.Should().BeEmpty();
+        result.StandardError.Should().Contain(invalidArgs[^1]).And.NotContain("Usage");
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
+    [InlineData(0, "--format=json", "--help")]
+    [InlineData(1, "--format=plain")]
+    public async Task Program_ConflictingRunContributors_PreservesExplicitAndPlainTextHelp(int exitCode, params string[] args)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageConflictingStartContributorsAsync(token);
+
+        var result = await new CliProcessTestRunner(output).RunAsync(_home, _home, _home, _home, ["run", .. args], token);
+
+        result.ExitCode.Should().Be(exitCode);
+        result.StandardOutput.Should().Contain("azfunc run").And.Contain("--port");
+        if (exitCode == 0)
+        {
+            result.StandardError.Should().BeEmpty();
+        }
+        else
+        {
+            result.StandardError.Should().Contain("comet");
+        }
+    }
+
+    private async Task StageConflictingStartContributorsAsync(CancellationToken cancellationToken)
+    {
+        var stack = new StackDescriptor("comet", "native", "Comet");
+        await StageWorkloadAsync("first.fixture", ThrowingStartOptionsWorkloadType, stack, cancellationToken);
+        await StageWorkloadAsync("second.fixture", ThrowingStartOptionsWorkloadType, stack, cancellationToken);
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
+    [InlineData(false, "run", "--format=json")]
+    [InlineData(true, "run", "--format=json", "--verbose")]
+    [InlineData(true, "--verbose", "start", "--format", "plain")]
+    public async Task Program_FailingStartContributor_WritesDetailsOnlyToVerboseStderr(bool verbose, params string[] args)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync("withcommand.fixture", ThrowingStartOptionsWorkloadType, new("comet", "native", "Comet"), token);
+        var paths = new Cli.Configuration.CliConfigurationPathsOptions(_home);
+        await File.WriteAllTextAsync(paths.VersionCachePath, "0.0.0", token);
+        var project = Directory.CreateDirectory(Path.Combine(_home, "project"));
+
+        var result = await new CliProcessTestRunner(output).RunAsync(_home, paths.Home, _home, project.FullName, [.. args, "--offline"], token);
+
+        result.ExitCode.Should().Be(1);
+        result.StandardOutput.Should().BeEmpty();
+        result.StandardError.Should().Contain("comet").And.Contain("Fixture configuration");
+        result.StandardError.Contains("FixtureInnerDetail", StringComparison.Ordinal).Should().Be(verbose);
     }
 
     [Fact]
