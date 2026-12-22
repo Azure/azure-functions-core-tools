@@ -203,6 +203,20 @@ public sealed class LocalSettingsProviderTests : IDisposable
         snapshot.SkippedValueNames.Should().Equal("Mixed", "Repeated");
     }
 
+    [Theory]
+    [InlineData("""{ "Values": { "retry_count": 1, "RETRY_COUNT": "2" } }""")]
+    [InlineData("""{ "Values": { "retry_count": "1", "RETRY_COUNT": 2 } }""")]
+    public void Get_ValueNamesDifferingOnlyByCase_ExportsTheLaterNameAndValue(string json)
+    {
+        WriteSettings(json);
+
+        LocalSettingsSnapshot snapshot = _provider.Get(_dir);
+
+        KeyValuePair<string, string> entry = snapshot.Values.Should().ContainSingle().Which;
+        entry.Key.Should().Be("RETRY_COUNT");
+        entry.Value.Should().Be("2");
+    }
+
     [Fact]
     public void WorkerRuntime_ExplicitlyEncryptedSnapshot_DoesNotProvideFallback()
     {
