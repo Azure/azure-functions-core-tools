@@ -54,14 +54,17 @@ internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSett
 
             bool isEncrypted = ReadNullableBoolean(document.RootElement, "IsEncrypted") == true;
             string? runtimeError = null;
-            IReadOnlyDictionary<string, string> values = isEncrypted ? LocalSettingsSnapshot.Empty.Values : ReadValues(document.RootElement, out runtimeError);
+            IReadOnlyList<string> skippedNames = [];
+            IReadOnlyDictionary<string, string> values = isEncrypted
+                ? LocalSettingsSnapshot.Empty.Values
+                : ReadValues(document.RootElement, out runtimeError, out skippedNames);
 
             return new LocalSettingsSnapshot
             {
                 IsEncrypted = isEncrypted,
                 Values = values,
                 WorkerRuntimeReadError = runtimeError,
-                SkippedValueNames = isEncrypted ? [] : ReadSkippedValueNames(document.RootElement),
+                SkippedValueNames = skippedNames,
                 HasNonObjectValues = !isEncrypted && ReadHasNonObjectValues(document.RootElement),
                 Host = ReadHost(document.RootElement),
             };
@@ -86,9 +89,11 @@ internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSett
         ? string.Create(CultureInfo.InvariantCulture, $"The file is not valid JSON (line {line + 1}, position {position + 1}).")
         : "The file could not be read.";
 
-    private static IReadOnlyDictionary<string, string> ReadValues(JsonElement root, out string? runtimeError)
+    private static IReadOnlyDictionary<string, string> ReadValues(JsonElement root, out string? runtimeError, out IReadOnlyList<string> skippedNames)
     {
         runtimeError = null;
+        List<string> skipped = [];
+        skippedNames = skipped;
         if (!root.TryGetProperty(CliConfigurationNames.LocalSettingsValuesSectionName, out JsonElement values))
         {
             return LocalSettingsSnapshot.Empty.Values;
@@ -129,28 +134,14 @@ internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSett
                 result.Remove(property.Name);
                 result[property.Name] = value;
             }
+            else if (!isWorkerRuntime && !skipped.Contains(property.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                // Recorded even if another casing loads; a non-string worker runtime has its own error.
+                skipped.Add(property.Name);
+            }
         }
 
         return result;
-    }
-
-    private static IReadOnlyList<string> ReadSkippedValueNames(JsonElement root)
-    {
-        if (!root.TryGetProperty(CliConfigurationNames.LocalSettingsValuesSectionName, out JsonElement values)
-            || values.ValueKind != JsonValueKind.Object)
-        {
-            return [];
-        }
-
-        // Judged per property: a later entry that differs only by case must not mask an unsupported one.
-        return
-        [
-            .. values.EnumerateObject()
-                .Where(p => p.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False))
-                .Where(p => !string.Equals(p.Name, CliConfigurationNames.WorkerRuntimeSettingName, StringComparison.OrdinalIgnoreCase))
-                .Select(p => p.Name)
-                .Distinct(StringComparer.OrdinalIgnoreCase),
-        ];
     }
 
     private static bool ReadHasNonObjectValues(JsonElement root)
