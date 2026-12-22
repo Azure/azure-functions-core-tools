@@ -788,24 +788,24 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Verifier_AcceptsSignedArchiveWithoutPublisherTrustAndRejectsTamperedContent()
+    public async Task Verifier_RejectsUnsignedArchive()
     {
-        var signed = await SignArchiveAsync(_catalog.Archive);
         var verifier = new TemplatePackageVerifier();
-        using var original = new MemoryStream(signed);
-        await verifier.VerifyAsync(original, "test.templates", NuGetVersion.Parse("1.0.0"), TestContext.Current.CancellationToken);
-        using var tampered = new MemoryStream();
-        await tampered.WriteAsync(signed, TestContext.Current.CancellationToken);
-        using (var zip = new ZipArchive(tampered, ZipArchiveMode.Update, leaveOpen: true))
-        {
-            using var writer = new StreamWriter(zip.CreateEntry("injected.txt").Open());
-            writer.Write("modified after signing");
-        }
+        using var archive = new MemoryStream(_catalog.Archive);
 
-        tampered.Position = 0;
-        Func<Task> act = () => verifier.VerifyAsync(tampered, "test.templates", NuGetVersion.Parse("1.0.0"), TestContext.Current.CancellationToken);
+        Func<Task> act = () => verifier.VerifyAsync(archive, "test.templates", NuGetVersion.Parse("1.0.0"), TestContext.Current.CancellationToken);
 
-        await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*integrity*");
+        await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*requires a primary author signature*");
+    }
+
+    [Fact]
+    public async Task Verifier_AcceptsSignedArchiveFromAllowlistedPublisher()
+    {
+        byte[] signed = await SignArchiveAsync(_catalog.Archive);
+        using var archive = new MemoryStream(signed);
+
+        await new AllowlistedFixtureTemplatePackageVerifier().VerifyAsync(
+            archive, "test.templates", NuGetVersion.Parse("1.0.0"), TestContext.Current.CancellationToken);
     }
 
     [Theory]
@@ -836,6 +836,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
             .AddSingleton(new CliConfigurationPathsOptions(home))
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddTemplateCatalog()
+            .AddSingleton<TemplatePackageVerifier, FixtureTemplatePackageVerifier>()
             .AddSingleton<TemplateCatalog>(catalog)
             .AddTemplating()
             .BuildServiceProvider();

@@ -235,9 +235,13 @@ Version resolution stays in `TemplateCatalog` over the resolved feed. The CLI
 refreshes version metadata rather than using the local NuGet cache. Package
 downloads use the cache, but retry once without it if the version is missing.
 The custom engine installer downloads that exact version and verifies the
-archive in-process before writing its managed package file. NuGet verifies the content
-integrity of a signed archive. Unsigned template packages are accepted, and
-publisher trust is not evaluated. This requires no .NET SDK. If a package has
+archive in-process before writing its managed package file. Template packages
+must have a valid primary author signature from a signing certificate whose
+SHA-256 fingerprint is on the [same publisher allowlist as workloads](../workload-publisher-trust.md).
+Unsigned packages and repository-only signatures are rejected. The workload
+package ID prefix and `--allow-untrusted` option do not apply to template
+packages. This check also applies to newly downloaded updates and repairs, but
+does not reverify archives already installed. No .NET SDK is required. If a package has
 no stable release, install fails with an error suggesting
 `--prerelease`; there is no warning followed by an implicit preview install.
 Use `--version` to request a specific prerelease.
@@ -270,7 +274,7 @@ serialized mount path, as `dotnet new` does.
 
 The engine uninstalls an existing version before installing its replacement.
 Version and feed validation happen before invoking the managed provider, but
-download, integrity, or package-type failures can leave the old version removed.
+download, publisher verification, or package-type failures can leave the old version removed.
 There is no backup, restore, forced reinstall, isolated template scan, or
 post-install template validation. Report failures and retry installation to
 recover; do not promise rollback.
@@ -496,8 +500,8 @@ Focused coverage must establish:
   uninstall.
 - Package identity and package-type checks without a pre-install template scan;
   engine-managed package storage and fresh
-  discovery after temporary download cleanup; signed and unsigned installs
-  without invoking an external SDK.
+  discovery after temporary download cleanup; unsigned and unapproved publisher
+  rejection without invoking an external SDK.
 - Single-feed resolution without `NuGet.Config` and source-independent no-op
   installs.
 - Serialized identity/version/source round trips, credential URL rejection,

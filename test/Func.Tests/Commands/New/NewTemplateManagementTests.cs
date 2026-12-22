@@ -62,6 +62,7 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
             .AddSingleton(new CliConfigurationPathsOptions(_root))
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddTemplateCatalog()
+            .AddSingleton<TemplatePackageVerifier, FixtureTemplatePackageVerifier>()
             .AddSingleton(_catalog)
             .AddSingleton(_stacks)
             .AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>()

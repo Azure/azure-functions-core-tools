@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using System.Xml;
+using Azure.Functions.Cli.Common;
 using NuGet.Packaging;
 using NuGet.Packaging.Core;
 using NuGet.Packaging.Signing;
@@ -11,12 +12,12 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Templates.Packages;
 
 /// <summary>
-/// Verifies archive integrity and package identity without scanning template content.
+/// Verifies package identity, archive integrity, and publisher trust without scanning template content.
 /// </summary>
 internal class TemplatePackageVerifier
 {
     /// <summary>
-    /// Accepts unsigned archives, verifies signed content, and requires a matching FuncTemplate package.
+    /// Requires a matching FuncTemplate package signed by a trusted publisher.
     /// </summary>
     /// <exception cref="TemplatePackageException">The archive, signature, identity, or package types are invalid.</exception>
     public virtual async Task VerifyAsync(Stream archive, string packageId, NuGetVersion version, CancellationToken cancellationToken)
@@ -41,16 +42,7 @@ internal class TemplatePackageVerifier
                 throw new TemplatePackageException($"'{packageId}' must be a FuncTemplate package.");
             }
 
-            if (await reader.GetPrimarySignatureAsync(cancellationToken) is not null)
-            {
-                PackageSignatureVerifier verifier = new([new IntegrityVerificationProvider()]);
-                VerifySignaturesResult result = await verifier.VerifySignaturesAsync(
-                    reader, SignedPackageVerifierSettings.GetVerifyCommandDefaultPolicy(), cancellationToken);
-                if (!result.IsValid)
-                {
-                    throw new TemplatePackageException($"Template package '{packageId}' failed signed content integrity verification.");
-                }
-            }
+            await VerifyPublisherAsync(reader, packageId, cancellationToken);
         }
         catch (Exception ex) when (ex is CryptographicException or PackagingException or InvalidDataException or XmlException or ArgumentException)
         {
@@ -59,6 +51,24 @@ internal class TemplatePackageVerifier
         finally
         {
             archive.Position = 0;
+        }
+    }
+
+    protected virtual async Task VerifyPublisherAsync(PackageArchiveReader reader, string packageId, CancellationToken cancellationToken)
+    {
+        PrimarySignature? signature = await reader.GetPrimarySignatureAsync(cancellationToken);
+        if (signature?.Type != SignatureType.Author)
+        {
+            throw new TemplatePackageException(
+                $"Template package '{packageId}' requires a primary author signature. Check --source for a package from a trusted publisher.");
+        }
+
+        VerifySignaturesResult result = await PackageAuthorSignaturePolicy.CreateVerifier().VerifySignaturesAsync(
+            reader, PackageAuthorSignaturePolicy.CreateSettings(), cancellationToken);
+        if (!result.IsValid)
+        {
+            throw new TemplatePackageException(
+                $"Template package '{packageId}' failed publisher verification. Check --source for a package with a valid signature from a trusted publisher.");
         }
     }
 }
