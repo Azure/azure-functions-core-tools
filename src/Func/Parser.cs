@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Globalization;
 using System.CommandLine;
 using System.CommandLine.Help;
 using System.CommandLine.Parsing;
@@ -97,12 +98,156 @@ internal static class Parser
 
         ParseResult result = rootCommand.Parse(arguments, configuration);
         result = ReparseNewTemplateRoute(rootCommand, result, originalTokens, configuration);
+        result = ValidateOptionLikeArguments(rootCommand, result, originalTokens, configuration);
         if (result.CommandResult.Command is FuncCliCommand command && ReferenceEquals(result.Action, command.Action))
         {
             command.ValidateParseResult(result, originalTokens);
         }
 
         return result;
+    }
+
+    private static ParseResult ValidateOptionLikeArguments(
+        RootCommand rootCommand,
+        ParseResult parseResult,
+        IReadOnlyList<string> originalTokens,
+        ParserConfiguration configuration)
+    {
+        if (parseResult.Errors.Count > 0
+            || parseResult.CommandResult.Command is not FuncCliCommand command
+            || !ReferenceEquals(parseResult.Action, command.Action)
+            || !command.TreatUnmatchedTokensAsErrors
+            || command is TemplateCommand)
+        {
+            return parseResult;
+        }
+
+        List<(Argument Argument, int Index, Token Token)> optionLikeArguments = [];
+        foreach (ArgumentResult argumentResult in parseResult.CommandResult.Children.OfType<ArgumentResult>())
+        {
+            for (int index = 0; index < argumentResult.Tokens.Count; index++)
+            {
+                Token token = argumentResult.Tokens[index];
+                if (token.Value.Length > 1 && token.Value[0] == '-'
+                    && !IsNegativeNumericValue(argumentResult.Argument, token.Value))
+                {
+                    optionLikeArguments.Add((argumentResult.Argument, index, token));
+                }
+            }
+        }
+
+        if (optionLikeArguments.Count == 0)
+        {
+            return parseResult;
+        }
+
+        HashSet<Token> candidateTokens = [with(ReferenceEqualityComparer.Instance)];
+        candidateTokens.UnionWith(optionLikeArguments.Select(candidate => candidate.Token));
+
+        HashSet<Token> tokensBeforeTerminator = [with(ReferenceEqualityComparer.Instance)];
+        bool afterTerminator = false;
+        foreach (Token token in parseResult.Tokens)
+        {
+            if (token.Type == TokenType.DoubleDash)
+            {
+                afterTerminator = true;
+            }
+            else if (!afterTerminator && candidateTokens.Contains(token))
+            {
+                tokensBeforeTerminator.Add(token);
+            }
+        }
+
+        if (tokensBeforeTerminator.Count == 0)
+        {
+            return parseResult;
+        }
+
+        HashSet<string> optionNames = [];
+        for (Command? current = command; current is not null;
+            current = current.Parents.OfType<Command>().FirstOrDefault())
+        {
+            foreach (Option option in current.Options.Where(option => ReferenceEquals(current, command) || option.Recursive))
+            {
+                optionNames.Add(option.Name);
+                optionNames.UnionWith(option.Aliases);
+            }
+        }
+
+        Dictionary<Argument, List<(int Index, string Value, string Name)>> invalidArguments = [];
+        foreach ((Argument argument, int index, Token token) in optionLikeArguments)
+        {
+            if (!tokensBeforeTerminator.Contains(token) || IsKnownOption(token.Value, optionNames))
+            {
+                continue;
+            }
+
+            int valueSeparator = token.Value.IndexOfAny(['=', ':']);
+            string optionName = valueSeparator < 0 ? token.Value : token.Value[..valueSeparator];
+            if (!invalidArguments.TryGetValue(argument, out List<(int, string, string)>? invalidTokens))
+            {
+                invalidTokens = [];
+                invalidArguments.Add(argument, invalidTokens);
+            }
+
+            invalidTokens.Add((index, token.Value, optionName));
+        }
+
+        if (invalidArguments.Count == 0)
+        {
+            return parseResult;
+        }
+
+        // Add errors during parsing so System.CommandLine selects its parse-error action and renders usage.
+        List<(Argument Argument, Action<ArgumentResult> Validator)> validators = [];
+        foreach ((Argument argument, List<(int Index, string Value, string Name)> invalidTokens) in invalidArguments)
+        {
+            Action<ArgumentResult> validator = result =>
+            {
+                foreach ((int index, string value, string name) in invalidTokens)
+                {
+                    if (index < result.Tokens.Count && result.Tokens[index].Value == value)
+                    {
+                        result.AddError($"Unrecognized option '{name}'.");
+                    }
+                }
+            };
+
+            argument.Validators.Add(validator);
+            validators.Add((argument, validator));
+        }
+
+        try
+        {
+            return rootCommand.Parse(originalTokens, configuration);
+        }
+        finally
+        {
+            foreach ((Argument argument, Action<ArgumentResult> validator) in validators)
+            {
+                argument.Validators.Remove(validator);
+            }
+        }
+    }
+
+    private static bool IsKnownOption(string token, IReadOnlySet<string> optionNames)
+    {
+        int valueSeparator = token.IndexOfAny(['=', ':']);
+        string optionName = valueSeparator < 0 ? token : token[..valueSeparator];
+        return optionNames.Contains(optionName);
+    }
+
+    private static bool IsNegativeNumericValue(Argument argument, string value)
+    {
+        Type type = argument.ValueType;
+        if (type != typeof(sbyte) && type != typeof(short) && type != typeof(int)
+            && type != typeof(long) && type != typeof(float) && type != typeof(double)
+            && type != typeof(decimal))
+        {
+            return false;
+        }
+
+        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
     }
 
     /// <summary>

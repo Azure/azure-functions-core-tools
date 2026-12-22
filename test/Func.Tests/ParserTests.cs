@@ -4,6 +4,7 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.New;
+using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
@@ -125,6 +126,89 @@ public class ParserTests
         ParseResult result = root.Parse(commandName);
 
         result.Errors.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("--option", "workload", "uninstall", "--option")]
+    [InlineData("--option", "workload", "uninstall", "--option=value")]
+    [InlineData("-unknown", "profile", "set", "-unknown")]
+    public void Parse_UnknownOptionCannotBindToPositionalArgument(string expected, params string[] args)
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, args);
+
+        result.Errors.Select(error => error.Message).Should()
+            .Contain($"Unrecognized option '{expected}'.");
+    }
+
+    [Fact]
+    public void Parse_UnknownOptionCannotBindToWorkloadCommandArgument()
+    {
+        FuncCommandArgument<string> argument = new("id", "Workload id.");
+        FuncRootCommand root = TestParser.CreateRootWithWorkload(
+            _interaction,
+            TestWorkloads.CreateInfo(),
+            builder => builder.RegisterCommand(new TestWorkloads.StubFuncCommand("custom", arguments: [argument])));
+
+        ParseResult result = Parser.Parse(root, ["custom", "--option"]);
+
+        result.Errors.Select(error => error.Message).Should().Contain("Unrecognized option '--option'.");
+    }
+
+    [Fact]
+    public void Parse_KnownOptionIsNotRejectedWhenArgumentIsOptional()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, ["workload", "uninstall", "--all"]);
+
+        result.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Parse_PositionalValueAfterOptionTerminator_IsAllowed()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+        WorkloadUninstallCommand command = root.Subcommands.OfType<WorkloadCommand>().Single()
+            .Subcommands.OfType<WorkloadUninstallCommand>().Single();
+
+        ParseResult result = Parser.Parse(root, ["workload", "uninstall", "--", "--odd-id"]);
+
+        result.Errors.Should().BeEmpty();
+        result.GetValue(command.WorkloadArgument).Should().Be("--odd-id");
+    }
+
+    [Fact]
+    public void Parse_UnknownOptionInResponseFile_BoundToPositionalArgumentReportsError()
+    {
+        string responseFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(responseFile, "workload uninstall --option");
+            ParseResult result = Parser.Parse(
+                TestParser.CreateRoot(_interaction),
+                ["@" + responseFile],
+                Parser.CreateInvocationConfiguration());
+
+            result.Errors.Select(error => error.Message).Should().Contain("Unrecognized option '--option'.");
+        }
+        finally
+        {
+            File.Delete(responseFile);
+        }
+    }
+
+    [Fact]
+    public void Parse_NegativeNumericPositionalValue_IsAllowed()
+    {
+        IntegerCommand command = new();
+        FuncRootCommand root = new() { Subcommands = { command } };
+
+        ParseResult result = Parser.Parse(root, ["number", "-5"]);
+
+        result.Errors.Should().BeEmpty();
+        result.GetValue(command.NumberArgument).Should().Be(-5);
     }
 
     [Theory]
@@ -333,6 +417,17 @@ public class ParserTests
         public RogueFuncCliCommand()
             : base("rogue", "A FuncCliCommand that is neither built-in nor external.")
         {
+        }
+    }
+
+    private sealed class IntegerCommand : FuncCliCommand
+    {
+        public Argument<int> NumberArgument { get; } = new("value");
+
+        public IntegerCommand()
+            : base("number", "Parse an integer.")
+        {
+            Arguments.Add(NumberArgument);
         }
     }
 }
