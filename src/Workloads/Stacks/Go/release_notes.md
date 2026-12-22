@@ -1,3 +1,3 @@
-### Azure.Functions.Cli.Workloads.Go 1.0.0-rc.2
+### Azure.Functions.Cli.Workloads.Go 1.0.0-rc.3
 
-- Standardize bundled template metadata and adapt project contexts to the `IDirectory` filesystem abstraction. Requires Azure Functions CLI and Abstractions 5.0.0-rc.2. (#6178, #6197)
+- **Compatibility:** Rebuild against Abstractions 5.0.0-rc.3 and stamp the package with the workload contract version. Requires Azure Functions CLI and Abstractions 5.0.0-rc.3. (#6350)
