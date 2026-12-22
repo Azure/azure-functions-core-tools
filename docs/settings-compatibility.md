@@ -30,12 +30,12 @@ separate work.
 ## Other differences from v4
 
 - **Malformed files:** if `local.settings.json` cannot be read, is not valid
-  JSON, or its root is not a JSON object, `func run` warns, ignores the file,
+  JSON, or its root is not a JSON object, `azfunc run` warns, ignores the file,
   and continues. The warning includes the parser's line and position. Projects
   without `.func/config.json` instead stop with an error, because their stack
   is read from `FUNCTIONS_WORKER_RUNTIME` in that file.
 - **Non-object `Values`:** if `Values` is an array, string, or `null`,
-  `func run` warns and starts without any values from the file. Projects
+  `azfunc run` warns and starts without any values from the file. Projects
   without `.func/config.json` instead stop with an error, because their stack
   is read from `FUNCTIONS_WORKER_RUNTIME` in `Values`.
 - **Unsupported values:** `Values` entries become environment variables.
@@ -45,7 +45,7 @@ separate work.
   converted numbers and booleans, and failed to load the whole file on nested
   values.
 - **Key Vault references:** values such as
-  `@Microsoft.KeyVault(SecretUri=...)` are not resolved. `func run` warns and
+  `@Microsoft.KeyVault(SecretUri=...)` are not resolved. `azfunc run` warns and
   passes the reference text to the app unchanged. v4 resolved them with the
   signed-in Azure identity.
 - **`ConnectionStrings`:** not loaded. v4 exposed each entry to the host as
@@ -54,11 +54,11 @@ separate work.
   [#5804](https://github.com/Azure/azure-functions-core-tools/issues/5804) is
   resolved, set each one as `ConnectionStrings__<name>` in `Values` or the
   environment, which .NET configuration reads as `ConnectionStrings:<name>`.
-- **File location:** `func run` reads `local.settings.json` only from the
+- **File location:** `azfunc run` reads `local.settings.json` only from the
   project folder. v4 searched parent folders; v5 does not, and the project
-  itself is not resolved from a subfolder. Run `func run` from the project
+  itself is not resolved from a subfolder. Run `azfunc run` from the project
   root or pass its path.
-- **Missing settings:** `func run` reads `AzureWebJobsStorage` only to decide
+- **Missing settings:** `azfunc run` reads `AzureWebJobsStorage` only to decide
   whether to start Azurite. v4 also checked that the storage setting and each
   binding's connection setting existed before starting the host; v5 leaves
   those errors to the host.
