@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
 
-namespace FunctionsProject;
+namespace TemplateNamespace;
 
 public sealed class HelloWorld
 {
