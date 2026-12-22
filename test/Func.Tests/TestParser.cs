@@ -70,6 +70,9 @@ internal static class TestParser
         services.AddSingleton(interaction);
         services.AddSingleton(Substitute.For<IPlatform>());
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        ICliConfigurationProvider configurationProvider = Substitute.For<ICliConfigurationProvider>();
+        configurationProvider.GetEnvironmentConfiguration(Arg.Any<string[]>()).Returns(new ConfigurationBuilder().Build());
+        services.AddSingleton(configurationProvider);
         services.AddSingleton<IFileSystem, PhysicalFileSystem>();
         services.AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>();
         services.AddSingleton(new CliConfigurationPathsOptions(

@@ -10,23 +10,25 @@ namespace Azure.Functions.Cli.Configuration;
 /// <summary>
 /// Builds and caches scoped CLI configuration roots.
 /// </summary>
-internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider, CliConfigurationPathsOptions configurationPaths)
+internal sealed class CliConfigurationProvider(
+    ILocalSettingsProvider localSettingsProvider,
+    CliConfigurationPathsOptions configurationPaths,
+    IProcessEnvironment processEnvironment)
     : ICliConfigurationProvider
 {
     private readonly ILocalSettingsProvider _localSettingsProvider = localSettingsProvider ?? throw new ArgumentNullException(nameof(localSettingsProvider));
     private readonly CliConfigurationPathsOptions _configurationPaths = configurationPaths ?? throw new ArgumentNullException(nameof(configurationPaths));
+    private readonly IProcessEnvironment _processEnvironment = processEnvironment ?? throw new ArgumentNullException(nameof(processEnvironment));
     private readonly ConcurrentDictionary<string, IConfigurationRoot> _projectConfigurations = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, IConfigurationRoot> _effectiveConfigurations = new(StringComparer.OrdinalIgnoreCase);
     private IConfigurationRoot? _userConfiguration;
     private readonly Lock _userConfigurationLock = new();
 
-    public CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider)
-        : this(localSettingsProvider, new CliConfigurationPathsOptions())
-    {
-    }
-
-    internal CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider, DirectoryInfo userConfigurationDirectory)
-        : this(localSettingsProvider, CreateConfigurationPaths(userConfigurationDirectory))
+    internal CliConfigurationProvider(
+        ILocalSettingsProvider localSettingsProvider,
+        DirectoryInfo userConfigurationDirectory,
+        IProcessEnvironment processEnvironment)
+        : this(localSettingsProvider, CreateConfigurationPaths(userConfigurationDirectory), processEnvironment)
     {
     }
 
@@ -43,6 +45,31 @@ internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSetti
 
             return _userConfiguration;
         }
+    }
+
+    public IConfiguration GetEnvironmentConfiguration(params string[] environmentVariableNames)
+    {
+        ArgumentNullException.ThrowIfNull(environmentVariableNames);
+        Dictionary<string, string?> values = [with(StringComparer.OrdinalIgnoreCase)];
+        foreach (string environmentVariableName in environmentVariableNames)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(environmentVariableName);
+            if (!environmentVariableName.StartsWith(Constants.EnvironmentVariablePrefix, StringComparison.Ordinal))
+            {
+                throw new ArgumentException(
+                    $"Environment variable names must start with '{Constants.EnvironmentVariablePrefix}'.",
+                    nameof(environmentVariableNames));
+            }
+
+            string key = environmentVariableName[Constants.EnvironmentVariablePrefix.Length..]
+                .Replace("__", ConfigurationPath.KeyDelimiter, StringComparison.Ordinal);
+            if (_processEnvironment.Get(environmentVariableName) is { } value)
+            {
+                values[key] = value;
+            }
+        }
+
+        return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
     }
 
     public IConfiguration GetProjectConfiguration(DirectoryInfo projectDirectory)

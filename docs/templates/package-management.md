@@ -71,9 +71,10 @@ temporary index checked into this repository,
 `https://raw.githubusercontent.com/Azure/azure-functions-core-tools/vnext/eng/templates/search-index.json`.
 Set `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` to an absolute HTTP(S) URL to use a
 different index; this variable is independent of the install feed. A blank
-value uses the default. URLs with userinfo or a fragment are rejected without
-echoing the value. Query strings, such as SAS tokens, are sent but omitted from
-messages.
+value uses the default. This CLI-wide endpoint is read from the environment-only
+configuration view; project configuration files cannot override it. URLs with
+userinfo or a fragment are rejected without echoing the value. Query strings,
+such as SAS tokens, are sent but omitted from messages.
 
 The temporary index is a copy of the manifest produced by the CDN index
 producer; replace it with their latest output rather than editing it by hand.
