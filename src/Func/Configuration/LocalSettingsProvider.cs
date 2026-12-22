@@ -125,6 +125,8 @@ internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSett
 
             if (value is not null)
             {
+                // Replace the key too: environment variable names are case-sensitive on Unix.
+                result.Remove(property.Name);
                 result[property.Name] = value;
             }
         }
