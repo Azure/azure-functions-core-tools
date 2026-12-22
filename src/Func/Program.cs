@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using Azure.Functions.Cli;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start;
+using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
@@ -16,6 +17,15 @@ using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+
+if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+    && args is [UnixAzuriteSupervisor.InvocationArgument, string executable, .. string[] childArguments])
+{
+    using Stream owner = System.Console.OpenStandardInput();
+    using Stream stdout = System.Console.OpenStandardOutput();
+    using Stream stderr = System.Console.OpenStandardError();
+    return await new UnixAzuriteSupervisor().RunAsync(executable, childArguments, owner, stdout, stderr, CancellationToken.None);
+}
 
 // Force UTF-8 stdout so glyphs like →, ●, ✗, ◉ render correctly on Windows
 // consoles (which default to OEM/ANSI code pages that map them to '?').

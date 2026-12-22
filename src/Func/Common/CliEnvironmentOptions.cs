@@ -20,4 +20,27 @@ internal sealed class CliEnvironmentOptions
     /// <see cref="Environment.ProcessPath"/>.
     /// </summary>
     public string ProcessPath { get; set; } = Environment.ProcessPath ?? string.Empty;
+
+    /// <summary>
+    /// Arguments needed to invoke the current application through its process host.
+    /// </summary>
+    public string[] ProcessHostArguments { get; set; } =
+        GetProcessHostArguments(Environment.ProcessPath ?? string.Empty, Environment.GetCommandLineArgs());
+
+    internal static string[] GetProcessHostArguments(string processPath, string[] commandLine)
+    {
+        ArgumentNullException.ThrowIfNull(commandLine);
+        if (commandLine.Length == 0 || string.IsNullOrEmpty(processPath))
+        {
+            return [];
+        }
+
+        string fullProcessPath = Path.GetFullPath(processPath);
+        string entryPoint = Path.GetFullPath(commandLine[0]);
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        return string.Equals(fullProcessPath, entryPoint, comparison) ? [] : [commandLine[0]];
+    }
 }

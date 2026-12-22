@@ -18,6 +18,11 @@ Azurite). The guidance explains `--no-azurite` only when that flag is used.
 startup, not storage requirements. File-based host secrets do not provide
 storage for triggers.
 
+When `azfunc` starts native Azurite, it stops that process if `azfunc` exits
+unexpectedly: Windows uses a kill-on-close job, while Linux and macOS use a
+supervisor. This does not stop an Azurite instance that was already running or
+change Docker-managed startup.
+
 ## Choosing a mode
 
 ```powershell
