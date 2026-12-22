@@ -12,7 +12,7 @@ from the **Short names** column to `azfunc new`. Creation reserves `--force` and
 
 Use `--allow-scripts yes|no|prompt` to control template script post-actions. `yes` runs them without confirmation, `no` skips them and shows manual instructions, and `prompt` asks before each script. When omitted, the CLI prompts on interactive consoles and skips otherwise. `--non-interactive` prevents prompting. Allowed scripts run with your full permissions; this is consent, not a sandbox. Skipping a script does not fail creation or delete generated files.
 
-The .NET, Go, Java, Node.js, PowerShell, and Python workloads provide project and item templates. Microsoft.TemplateEngine owns discovery and the persistent cache in the CLI hive. `azfunc new` lists installed templates and manages standalone packages independently of generation. Search uses a separate index; until the Functions index is published to the CDN, it defaults to a temporary index checked into this repository, and `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` overrides it.
+The .NET, Go, Java, Node.js, PowerShell, and Python workloads provide project and item templates. Microsoft.TemplateEngine owns discovery and the persistent cache in the CLI hive. `azfunc new` lists installed templates and manages standalone packages independently of generation. Search uses the Azure Functions CDN index by default; `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` overrides it.
 
 - [Architecture](architecture.md) — current foundation, proposed design, and component responsibilities.
 - [Implementation](implementation.md) — existing infrastructure, remaining work, and validation.

@@ -66,22 +66,18 @@ validates the acquired package rather than trusting search metadata.
 
 ### Index endpoint
 
-Until the Functions template index is published to the CDN, search defaults to a
-temporary index checked into this repository,
-`https://raw.githubusercontent.com/Azure/azure-functions-core-tools/vnext/eng/templates/search-index.json`.
+Search defaults to the Azure Functions CDN index at
+`https://cdn.functions.azure.com/public/cli/v5/templates/index.json`.
 Set `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` to an absolute HTTP(S) URL to use a
 different index; this variable is independent of the install feed. A blank
 value uses the default. URLs with userinfo or a fragment are rejected without
 echoing the value. Query strings, such as SAS tokens, are sent but omitted from
 messages.
 
-The temporary index is a copy of the manifest produced by the CDN index
-producer; replace it with their latest output rather than editing it by hand.
-It lists the FuncTemplate packages on the public pre-release feed,
-`https://pkgs.dev.azure.com/azfunc/public/_packaging/pre-release/nuget/v3/index.json`,
-which is not the default install feed. Install them with
-`--source <feed>` or `FUNC_CLI_TEMPLATES_SOURCE`. The producer fills `Stacks`
-from each template's `tags.stack`, because search does not read stacks from tags.
+If an indexed package isn't on the default install feed, select its feed with
+`--source <feed>` or `FUNC_CLI_TEMPLATES_SOURCE`. The index producer fills
+`Stacks` from each template's `tags.stack`, because search does not read
+stacks from tags.
 
 The CLI stores the original UTF-8 index bytes and `ETag` and/or `Last-Modified`
 validators under the CLI home directory. It hashes URLs so query credentials
