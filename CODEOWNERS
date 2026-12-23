@@ -13,3 +13,6 @@
 
 # Adding codeowner for Language specific files such that GitHub automatically adds language owners as a reviewers.
 src/Func/Func.csproj @azure/azure-functions-worker-owners @azure/azure-functions-core
+
+# Public API baselines require review from API owners.
+PublicAPI.*.txt @fabiocav @jviau @Francisco-Gamino
