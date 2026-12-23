@@ -26,9 +26,8 @@ internal interface IAzuriteProcess : IAsyncDisposable
     /// <summary>
     /// Best-effort graceful stop. For Docker the launcher first issues
     /// <c>docker stop</c>; if that does not return in time the parent
-    /// <c>docker run</c> process is killed. For native processes the v1
-    /// implementation force-kills the process tree. Safe to call multiple
-    /// times.
+    /// <c>docker run</c> process is killed. For native processes, force-stops
+    /// Azurite and its children. Safe to call multiple times.
     /// </summary>
     public Task StopAsync(CancellationToken cancellationToken);
 

@@ -4,6 +4,7 @@
 using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Azurite.Processes;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -90,6 +91,7 @@ internal static class AzuriteServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddOptions<CliEnvironmentOptions>();
         services.TryAddSingleton<IAzuriteLauncher, AzuriteLauncher>();
         return services;
     }

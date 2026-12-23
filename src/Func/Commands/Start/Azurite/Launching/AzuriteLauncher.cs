@@ -3,6 +3,8 @@
 
 using System.ComponentModel;
 using System.Diagnostics;
+using Azure.Functions.Cli.Common;
+using Microsoft.Extensions.Options;
 
 namespace Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 
@@ -12,30 +14,14 @@ namespace Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 /// an <see cref="IAzuriteProcess"/> handle. Readiness probing and orchestration
 /// live elsewhere.
 /// </summary>
-internal sealed class AzuriteLauncher : IAzuriteLauncher
+internal sealed class AzuriteLauncher(IOptions<CliEnvironmentOptions> environmentOptions) : IAzuriteLauncher
 {
-    private readonly string _dockerCommand;
+    private static readonly TimeSpan _supervisorStartTimeout = TimeSpan.FromSeconds(10);
 
-    public AzuriteLauncher()
-        : this("docker")
-    {
-    }
+    private readonly CliEnvironmentOptions _environment =
+        (environmentOptions ?? throw new ArgumentNullException(nameof(environmentOptions))).Value;
 
-    /// <summary>
-    /// Test seam: lets tests substitute the Docker executable used to launch
-    /// containers and to issue graceful stops.
-    /// </summary>
-    internal AzuriteLauncher(string dockerCommand)
-    {
-        if (string.IsNullOrWhiteSpace(dockerCommand))
-        {
-            throw new ArgumentException("Docker command must be provided.", nameof(dockerCommand));
-        }
-
-        _dockerCommand = dockerCommand;
-    }
-
-    public Task<IAzuriteProcess> StartAsync(AzuriteLaunchRequest request, CancellationToken cancellationToken)
+    public async Task<IAzuriteProcess> StartAsync(AzuriteLaunchRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
@@ -43,18 +29,32 @@ internal sealed class AzuriteLauncher : IAzuriteLauncher
         (string fileName, IReadOnlyList<string> arguments) = request.Mode switch
         {
             AzuriteLaunchMode.Native => NativeAzuriteCommandBuilder.Build(request),
-            AzuriteLaunchMode.Docker => DockerAzuriteCommandBuilder.Build(request, _dockerCommand),
+            AzuriteLaunchMode.Docker => DockerAzuriteCommandBuilder.Build(request),
             _ => throw new ArgumentOutOfRangeException(nameof(request), request.Mode, "Unsupported launch mode."),
         };
 
+        bool supervised = request.Mode == AzuriteLaunchMode.Native && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
         ProcessStartInfo psi = new()
         {
-            FileName = fileName,
+            FileName = supervised ? _environment.ProcessPath : fileName,
             UseShellExecute = false,
             CreateNoWindow = true,
+            StartDetached = supervised,
+            RedirectStandardInput = supervised,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+
+        if (supervised)
+        {
+            foreach (string arg in _environment.ProcessHostArguments)
+            {
+                psi.ArgumentList.Add(arg);
+            }
+
+            psi.ArgumentList.Add(UnixAzuriteSupervisor.InvocationArgument);
+            psi.ArgumentList.Add(fileName);
+        }
 
         foreach (string arg in arguments)
         {
@@ -93,8 +93,31 @@ internal sealed class AzuriteLauncher : IAzuriteLauncher
                 ex);
         }
 
-        IAzuriteProcess handle = new AzuriteProcess(process, request.Mode, request.ContainerName, _dockerCommand);
+        var handle = new AzuriteProcess(process, request.Mode, request.ContainerName, supervised: supervised);
+        if (!supervised)
+        {
+            return handle;
+        }
 
-        return Task.FromResult(handle);
+        using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        startup.CancelAfter(_supervisorStartTimeout);
+        bool started = false;
+        try
+        {
+            await handle.WaitForSupervisedLaunchAsync(fileName, startup.Token);
+            started = true;
+            return handle;
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new AzuriteLaunchException(request.Mode, fileName, "The Azurite supervisor did not report startup in time.", ex);
+        }
+        finally
+        {
+            if (!started)
+            {
+                await handle.DisposeAsync();
+            }
+        }
     }
 }
