@@ -2,8 +2,11 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.CommandLine.Invocation;
+using System.Globalization;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.New;
+using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
@@ -125,6 +128,151 @@ public class ParserTests
         ParseResult result = root.Parse(commandName);
 
         result.Errors.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("--option", "workload", "uninstall", "--option")]
+    [InlineData("--option", "workload", "uninstall", "--option=value")]
+    [InlineData("-unknown", "profile", "set", "-unknown")]
+    public void Parse_UnknownOptionCannotBindToPositionalArgument(string expected, params string[] args)
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, args);
+
+        result.Errors.Select(error => error.Message).Should()
+            .Contain($"Unrecognized option '{expected}'.");
+    }
+
+    [Fact]
+    public void Parse_UnknownOptionCannotBindToWorkloadCommandArgument()
+    {
+        FuncCommandArgument<string> argument = new("id", "Workload id.");
+        FuncRootCommand root = TestParser.CreateRootWithWorkload(
+            _interaction,
+            TestWorkloads.CreateInfo(),
+            builder => builder.RegisterCommand(new TestWorkloads.StubFuncCommand("custom", arguments: [argument])));
+
+        ParseResult result = Parser.Parse(root, ["custom", "--option"]);
+
+        result.Errors.Select(error => error.Message).Should().Contain("Unrecognized option '--option'.");
+    }
+
+    [Fact]
+    public void Parse_UnknownOptionAlongsideExistingError_ReportsBoth()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, ["workload", "uninstall", "--all", "--typo"]);
+
+        result.Errors.Select(error => error.Message).Should()
+            .Contain("--all cannot be combined with a workload id, --version, --all-versions, or --exact.")
+            .And.Contain("Unrecognized option '--typo'.");
+    }
+
+    [Fact]
+    public void Parse_OptionKnownOnlyToChildCannotBindToParentArgument()
+    {
+        FuncCommandArgument<string> id = new("id", "Workload id.");
+        FuncCommandOption<bool> childOption = new("--child-option", null, "Child-only option.");
+        var child = new TestWorkloads.StubFuncCommand("child", options: [childOption]);
+        var parent = new TestWorkloads.StubFuncCommand("custom", arguments: [id], subcommands: [child]);
+        FuncRootCommand root = TestParser.CreateRootWithWorkload(
+            _interaction, TestWorkloads.CreateInfo(), builder => builder.RegisterCommand(parent));
+
+        ParseResult result = Parser.Parse(root, ["custom", "--child-option", "child"]);
+
+        result.CommandResult.Command.Name.Should().Be("child");
+        result.Action.Should().BeOfType<ParseErrorAction>();
+        result.Errors.Select(error => error.Message).Should().Contain("Unrecognized option '--child-option'.");
+    }
+
+    [Fact]
+    public void Parse_KnownOptionIsNotRejectedWhenArgumentIsOptional()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, ["workload", "uninstall", "--all"]);
+
+        result.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Parse_PositionalValueAfterOptionTerminator_IsAllowed()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+        WorkloadUninstallCommand command = root.Subcommands.OfType<WorkloadCommand>().Single()
+            .Subcommands.OfType<WorkloadUninstallCommand>().Single();
+
+        ParseResult result = Parser.Parse(root, ["workload", "uninstall", "--", "--odd-id"]);
+
+        result.Errors.Should().BeEmpty();
+        result.GetValue(command.WorkloadArgument).Should().Be("--odd-id");
+    }
+
+    [Fact]
+    public void Parse_UnknownOptionInResponseFile_BoundToPositionalArgumentReportsError()
+    {
+        string responseFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(responseFile, "workload uninstall --option");
+            ParseResult result = Parser.Parse(
+                TestParser.CreateRoot(_interaction),
+                ["@" + responseFile],
+                Parser.CreateInvocationConfiguration());
+
+            result.Errors.Select(error => error.Message).Should().Contain("Unrecognized option '--option'.");
+        }
+        finally
+        {
+            File.Delete(responseFile);
+        }
+    }
+
+    [Fact]
+    public void Parse_NegativeNumericPositionalValue_IsAllowed()
+    {
+        NumericCommand<int> command = new();
+        FuncRootCommand root = new() { Subcommands = { command } };
+
+        ParseResult result = Parser.Parse(root, ["number", "-5"]);
+
+        result.Errors.Should().BeEmpty();
+        result.GetValue(command.NumberArgument).Should().Be(-5);
+    }
+
+    [Fact]
+    public void Parse_NegativeNullableNumericPositionalValue_IsAllowed()
+    {
+        NumericCommand<int?> command = new();
+        FuncRootCommand root = new() { Subcommands = { command } };
+
+        ParseResult result = Parser.Parse(root, ["number", "-5"]);
+
+        result.Errors.Should().BeEmpty();
+        result.GetValue(command.NumberArgument).Should().Be(-5);
+    }
+
+    [Fact]
+    public void Parse_NegativeDecimalPositionalValue_UsesCurrentCulture()
+    {
+        NumericCommand<decimal> command = new();
+        FuncRootCommand root = new() { Subcommands = { command } };
+        CultureInfo previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+
+            ParseResult result = Parser.Parse(root, ["number", "-1,5"]);
+
+            result.Errors.Should().BeEmpty();
+            result.GetValue(command.NumberArgument).Should().Be(-1.5m);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+        }
     }
 
     [Theory]
@@ -333,6 +481,17 @@ public class ParserTests
         public RogueFuncCliCommand()
             : base("rogue", "A FuncCliCommand that is neither built-in nor external.")
         {
+        }
+    }
+
+    private sealed class NumericCommand<T> : FuncCliCommand
+    {
+        public Argument<T> NumberArgument { get; } = new("value");
+
+        public NumericCommand()
+            : base("number", "Parse a number.")
+        {
+            Arguments.Add(NumberArgument);
         }
     }
 }
