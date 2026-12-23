@@ -156,6 +156,23 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("4-cs1", "_4_cs1")]
+    [InlineData("Contoso.4-App", "Contoso._4_App")]
+    public async Task CSharpProject_Name_SanitizesRootNamespaceWithoutRenamingProject(string name, string expectedNamespace)
+    {
+        ITemplateInfo template = await GetTemplateAsync("func-proj", "project", CSharp);
+
+        ITemplateCreationResult result = await GenerateAsync(template, name, []);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        result.CreationResult!.PrimaryOutputs.Select(output => output.Path).Should().Equal($"{name}.csproj");
+        string output = result.OutputBaseDirectory!;
+        var project = XDocument.Load(Path.Combine(output, $"{name}.csproj"));
+        project.Descendants("RootNamespace").Single().Value.Should().Be(expectedNamespace);
+        File.ReadAllText(Path.Combine(output, "HelloWorld.cs")).Should().Contain($"namespace {expectedNamespace};");
+    }
+
+    [Theory]
     [InlineData("net11.0", CreationResultStatus.Success)]
     [InlineData("net9.0", CreationResultStatus.InvalidParamValues)]
     public async Task Project_Framework_ValidatesAndSubstitutesChoice(string framework, CreationResultStatus expectedStatus)
@@ -288,19 +305,20 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
     [Theory(Explicit = true)]
     [Trait("Category", "Integration")]
-    [InlineData("net10.0")]
-    [InlineData("net11.0")]
-    public async Task CSharpProject_Publish_WithHttp_IncludesAspNetCoreFramework(string framework)
+    [InlineData("Sample.App", "net10.0")]
+    [InlineData("Sample.App", "net11.0")]
+    [InlineData("4-cs1", "net10.0")]
+    public async Task CSharpProject_Publish_WithHttp_IncludesAspNetCoreFramework(string name, string framework)
     {
         ITemplateInfo template = await GetTemplateAsync("func-proj", "project", CSharp);
-        ITemplateCreationResult result = await GenerateAsync(template, "Sample.App", new() { ["Framework"] = framework });
+        ITemplateCreationResult result = await GenerateAsync(template, name, new() { ["Framework"] = framework });
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
 
         string output = result.OutputBaseDirectory!;
-        await PublishAsync(output, "Sample.App.csproj");
+        await PublishAsync(output, $"{name}.csproj");
 
         string publishOutput = Path.Combine(output, "bin", "Release", framework, "publish");
-        AssertAspNetCoreFramework(publishOutput, "Sample.App");
+        AssertAspNetCoreFramework(publishOutput, name);
     }
 
     [Theory(Explicit = true)]

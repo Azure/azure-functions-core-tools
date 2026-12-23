@@ -46,6 +46,9 @@ out of scope. `azfunc new list` filters native constraints by default and suppor
 The previous session, catalog projection, and custom constraint helpers are not part of the current foundation.
 No separate constraint catalog, resolver, or evaluator is introduced.
 
+The C# project template uses the same sanitized name for `RootNamespace` and the generated function namespace.
+For example, `4-cs1.csproj` uses `_4_cs1` as its namespace and keeps `4-cs1` as its assembly name.
+
 ### Constraints and project facts
 
 `AddTemplating` registers `FuncStackConstraintFactory` through `AddTemplateComponent`. Its constraint compares the
