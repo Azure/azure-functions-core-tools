@@ -2,7 +2,9 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.Common;
 using Microsoft.Extensions.Configuration;
+using NSubstitute;
 using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Configuration;
@@ -52,6 +54,57 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         configuration["HostStartup:Cors"].Should().Be("*");
         configuration["HostStartup:CorsCredentials"].Should().Be("True");
         configuration["AzureWebJobsStorage"].Should().BeNull();
+    }
+
+    [Fact]
+    public void CliConfigurationProvider_EnvironmentConfigurationExcludesConfigFiles()
+    {
+        string environmentVariableName = $"FUNC_CLI_ISOLATION_TEST_{Guid.NewGuid():N}";
+        string key = environmentVariableName["FUNC_CLI_".Length..];
+        string userValue = "user-config-value";
+        string projectValue = "project-config-value";
+        WriteUserConfig(System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { [key] = userValue }));
+        WriteProjectConfig(System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { [key] = projectValue }));
+        IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
+        environment.Get(environmentVariableName).Returns((string?)null);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir, environment);
+
+        configurationProvider.GetEnvironmentConfiguration(environmentVariableName)[key].Should().BeNull();
+        configurationProvider.GetUserConfiguration()[key].Should().Be(userValue);
+        configurationProvider.GetProjectConfiguration(_dir)[key].Should().Be(projectValue);
+    }
+
+    [Fact]
+    public void CliConfigurationProvider_EnvironmentConfigurationUsesExactVariableNames()
+    {
+        const string environmentVariableName = "FUNC_CLI_TEST_SETTING";
+        IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
+        environment.Get(environmentVariableName).Returns((string?)null);
+        environment.Get(environmentVariableName.ToLowerInvariant()).Returns("lowercase-value");
+        var configurationProvider = new CliConfigurationProvider(
+            new LocalSettingsProvider(new SystemFileSystem()), _userDir, environment);
+
+        IConfiguration configuration = configurationProvider.GetEnvironmentConfiguration(environmentVariableName);
+
+        configuration["TEST_SETTING"].Should().BeNull();
+        environment.Received(1).Get(environmentVariableName);
+        environment.DidNotReceive().Get(environmentVariableName.ToLowerInvariant());
+    }
+
+    [Fact]
+    public void CliConfigurationProvider_EnvironmentConfigurationReadsValuesAfterOtherConfigurationIsBuilt()
+    {
+        const string environmentVariableName = "FUNC_CLI_TEST_SETTING";
+        IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
+        var configurationProvider = new CliConfigurationProvider(
+            new LocalSettingsProvider(new SystemFileSystem()), _userDir, environment);
+
+        _ = configurationProvider.GetEffectiveConfiguration(_dir);
+        environment.Get(environmentVariableName).Returns("configured-after-startup");
+
+        IConfiguration configuration = configurationProvider.GetEnvironmentConfiguration(environmentVariableName);
+
+        configuration["TEST_SETTING"].Should().Be("configured-after-startup");
     }
 
     [Fact]
@@ -112,7 +165,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         WriteEncryptedSettings();
         const string projectConfiguration = """{"defaultProfile":"flex","profiles":["project-profile"]}""";
         WriteProjectConfig(projectConfiguration);
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir, new ProcessEnvironment());
 
         IConfiguration configuration = configurationProvider.GetProjectConfiguration(_dir);
 
@@ -200,7 +253,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         WriteSettings("""{"Values":{"FUNCTIONS_WORKER_RUNTIME":"native"}}""");
         WriteProjectConfig("""{"stack":{"runtime":"go"}}""");
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir, new ProcessEnvironment());
         var setup = new StackOptionsSetup(defaultConfiguration, configurationProvider);
         StackOptions options = new();
 
@@ -214,7 +267,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
     {
         WriteSettings("""{"Host":{"LocalHttpPort":7074,"LocalHttpAddress":"::1"}}""");
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir, new ProcessEnvironment());
         var setup = new HostStartupOptionsSetup(defaultConfiguration, configurationProvider);
         HostStartupOptions options = new();
 
@@ -230,7 +283,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         WriteUserConfig("""{"defaultProfile":"user-default","profiles":["user-profile"]}""");
         WriteSettings("""{"Values":{"FUNCTIONS_WORKER_RUNTIME":"node"}}""");
         WriteProjectConfig("""{"profiles":["project-profile"]}""");
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir, new ProcessEnvironment());
 
         IConfiguration configuration = configurationProvider.GetProjectConfiguration(_dir);
 
@@ -245,7 +298,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         WriteUserConfig("""{"stack":{"runtime":"user"}}""");
         WriteSettings("""{"Values":{"FUNCTIONS_WORKER_RUNTIME":"local"}}""");
         WriteProjectConfig("""{"stack":{"runtime":"project"}}""");
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir, new ProcessEnvironment());
 
         IConfiguration configuration = configurationProvider.GetEffectiveConfiguration(_dir);
 
@@ -256,7 +309,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
     public void CliConfigurationProvider_ReusesCachedProjectConfiguration()
     {
         WriteProjectConfig("""{"defaultProfile":"flex"}""");
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir, new ProcessEnvironment());
         IConfiguration firstConfiguration = configurationProvider.GetProjectConfiguration(_dir);
 
         WriteProjectConfig("""{"defaultProfile":"linux-premium"}""");

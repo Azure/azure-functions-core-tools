@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Configuration;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace Azure.Functions.Cli.Workloads.Catalog;
@@ -18,17 +20,20 @@ namespace Azure.Functions.Cli.Workloads.Catalog;
 ///    without setting any environment variable.
 /// </remarks>
 internal sealed class WorkloadCatalogOptionsSetup(
-    IProcessEnvironment processEnvironment,
+    ICliConfigurationProvider configurationProvider,
     ICliVersionProvider cliVersionProvider) : IConfigureOptions<WorkloadCatalogOptions>
 {
+    private const string SourceConfigurationKey = "WORKLOADS_SOURCE";
+    private const string PrereleaseConfigurationKey = "WORKLOADS_PRERELEASE";
+
     private static readonly HashSet<string> _trueEnvironmentValues =
         [with(StringComparer.OrdinalIgnoreCase), "1", "true", "t", "y", "yes", "on"];
 
     private static readonly HashSet<string> _falseEnvironmentValues =
         [with(StringComparer.OrdinalIgnoreCase), "0", "false", "f", "n", "no", "off"];
 
-    private readonly IProcessEnvironment _processEnvironment = processEnvironment
-        ?? throw new ArgumentNullException(nameof(processEnvironment));
+    private readonly ICliConfigurationProvider _configurationProvider = configurationProvider
+        ?? throw new ArgumentNullException(nameof(configurationProvider));
 
     private readonly ICliVersionProvider _cliVersionProvider = cliVersionProvider
         ?? throw new ArgumentNullException(nameof(cliVersionProvider));
@@ -37,20 +42,23 @@ internal sealed class WorkloadCatalogOptionsSetup(
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        options.Source = ResolveSource();
-        options.IncludePrerelease = ResolveIncludePrerelease();
+        IConfiguration configuration = _configurationProvider.GetEnvironmentConfiguration(
+            Constants.WorkloadsSourceEnvironmentVariable,
+            Constants.WorkloadsPrereleaseEnvironmentVariable);
+        options.Source = ResolveSource(configuration);
+        options.IncludePrerelease = ResolveIncludePrerelease(configuration);
     }
 
-    private string? ResolveSource()
+    private static string? ResolveSource(IConfiguration configuration)
     {
-        string? configured = _processEnvironment.Get(Constants.WorkloadsSourceEnvironmentVariable);
+        string? configured = configuration[SourceConfigurationKey];
 
         return string.IsNullOrWhiteSpace(configured) ? null : configured;
     }
 
-    private bool ResolveIncludePrerelease()
+    private bool ResolveIncludePrerelease(IConfiguration configuration)
     {
-        string? configured = _processEnvironment.Get(Constants.WorkloadsPrereleaseEnvironmentVariable);
+        string? configured = configuration[PrereleaseConfigurationKey];
         if (!string.IsNullOrWhiteSpace(configured))
         {
             string trimmed = configured.Trim();

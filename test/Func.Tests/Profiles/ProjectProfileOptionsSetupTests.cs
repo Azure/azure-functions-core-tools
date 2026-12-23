@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Profiles;
 using Microsoft.Extensions.Configuration;
@@ -44,7 +45,7 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
             }
             """);
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir, new ProcessEnvironment());
         var setup = new ProjectProfileOptionsSetup(defaultConfiguration, configurationProvider);
         ProjectProfileOptions options = new();
 
@@ -65,7 +66,7 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
             }
             """);
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir, new ProcessEnvironment());
         var setup = new ProjectProfileOptionsSetup(defaultConfiguration, configurationProvider);
         ProjectProfileOptions options = new();
 

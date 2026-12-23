@@ -44,9 +44,8 @@ internal static class Constants
     /// <summary>
     /// Environment variable that, when explicitly set to a non-empty value,
     /// overrides the default workload catalog source (a v3 NuGet
-    /// <c>index.json</c> URL). Read directly (not through
-    /// <c>IConfiguration</c>) so the source cannot be redirected by host
-    /// config, global config, or project <c>.func/config.json</c>.
+    /// <c>index.json</c> URL). It is read through environment-only
+    /// <c>IConfiguration</c>, not project configuration.
     /// </summary>
     public const string WorkloadsSourceEnvironmentVariable = "FUNC_CLI_WORKLOADS_SOURCE";
 

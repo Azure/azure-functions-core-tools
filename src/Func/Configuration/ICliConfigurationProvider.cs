@@ -10,6 +10,11 @@ namespace Azure.Functions.Cli.Configuration;
 /// </summary>
 internal interface ICliConfigurationProvider
 {
+    /// <summary>
+    /// Gets configuration populated from the requested environment variables using the CLI prefix.
+    /// </summary>
+    public IConfiguration GetEnvironmentConfiguration(params string[] environmentVariableNames);
+
     public IConfiguration GetUserConfiguration();
 
     public IConfiguration GetProjectConfiguration(DirectoryInfo projectDirectory);

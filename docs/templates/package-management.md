@@ -70,9 +70,10 @@ Search defaults to the Azure Functions CDN index at
 `https://cdn.functions.azure.com/public/cli/v5/templates/index.json`.
 Set `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` to an absolute HTTP(S) URL to use a
 different index; this variable is independent of the install feed. A blank
-value uses the default. URLs with userinfo or a fragment are rejected without
-echoing the value. Query strings, such as SAS tokens, are sent but omitted from
-messages.
+value uses the default. This CLI-wide endpoint is read from the environment-only
+configuration view; project configuration files cannot override it. URLs with
+userinfo or a fragment are rejected without echoing the value. Query strings,
+such as SAS tokens, are sent but omitted from messages.
 
 If an indexed package isn't on the default install feed, select its feed with
 `--source <feed>` or `FUNC_CLI_TEMPLATES_SOURCE`. The index producer fills

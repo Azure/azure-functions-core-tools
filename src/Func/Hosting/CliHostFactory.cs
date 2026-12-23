@@ -89,7 +89,8 @@ internal static class CliHostFactory
         var fileSystem = new IO.SystemFileSystem();
         var localSettingsProvider = new LocalSettingsProvider(fileSystem);
         var configurationPaths = new CliConfigurationPathsOptions();
-        CliConfigurationProvider configurationProvider = new(localSettingsProvider, configurationPaths);
+        var processEnvironment = new ProcessEnvironment();
+        CliConfigurationProvider configurationProvider = new(localSettingsProvider, configurationPaths, processEnvironment);
         builder.Services.AddSingleton(localSettingsProvider);
         builder.Services.AddSingleton<ILocalSettingsProvider>(localSettingsProvider);
         builder.Services.AddSingleton(configurationPaths);
@@ -100,7 +101,7 @@ internal static class CliHostFactory
         // so callers only need to start the activity. Idempotent.
         WorkloadBootMetricListener.EnsureRegistered();
 
-        builder.Services.AddSingleton<IProcessEnvironment, ProcessEnvironment>();
+        builder.Services.AddSingleton<IProcessEnvironment>(processEnvironment);
         builder.Services.AddSingleton<IFileSystem, PhysicalFileSystem>();
         builder.Services.AddSingleton<IO.IFileSystem>(fileSystem);
         builder.Services.AddSingleton<IProjectStackConfiguration, ProjectStackConfiguration>();

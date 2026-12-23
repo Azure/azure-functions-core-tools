@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
+using Azure.Functions.Cli.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -15,6 +16,7 @@ namespace Azure.Functions.Cli.Update;
 internal static class UpdateRegistration
 {
     internal const string CdnBaseUrlEnvironmentVariable = "FUNC_CLI_UPDATE_CDN_URL";
+    private const string CdnBaseUrlConfigurationKey = "UPDATE_CDN_URL";
     internal const string HttpClientName = "FuncCliUpdate";
 
     public static IServiceCollection AddCliUpdate(this IServiceCollection services)
@@ -22,9 +24,9 @@ internal static class UpdateRegistration
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddOptions<UpdateCdnOptions>()
-            .Configure<IProcessEnvironment>((options, environment) =>
+            .Configure<ICliConfigurationProvider>((options, configurationProvider) =>
             {
-                string? overrideUrl = environment.Get(CdnBaseUrlEnvironmentVariable);
+                string? overrideUrl = configurationProvider.GetEnvironmentConfiguration(CdnBaseUrlEnvironmentVariable)[CdnBaseUrlConfigurationKey];
                 if (!string.IsNullOrWhiteSpace(overrideUrl))
                 {
                     if (!Uri.TryCreate(overrideUrl, UriKind.Absolute, out Uri? parsed)

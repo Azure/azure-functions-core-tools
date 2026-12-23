@@ -2,8 +2,10 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Install;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Newtonsoft.Json.Linq;
 using NSubstitute;
@@ -391,12 +393,9 @@ public sealed class WorkloadCatalogTests
     [InlineData("off", false)]
     public void Configure_EnvOverride_WinsBothDirections(string value, bool expected)
     {
-        IProcessEnvironment processEnvironment = Substitute.For<IProcessEnvironment>();
-        processEnvironment.Get(Constants.WorkloadsSourceEnvironmentVariable).Returns((string?)null);
-        processEnvironment.Get(Constants.WorkloadsPrereleaseEnvironmentVariable).Returns(value);
         // CLI version is intentionally prerelease to prove the env value, not auto-detect, wins.
         ICliVersionProvider cliVersionProvider = StubCliVersion("5.0.0-preview.1");
-        WorkloadCatalogOptionsSetup setup = new(processEnvironment, cliVersionProvider);
+        WorkloadCatalogOptionsSetup setup = new(CreateConfigurationProvider(prerelease: value), cliVersionProvider);
         WorkloadCatalogOptions options = new();
 
         setup.Configure(options);
@@ -411,11 +410,8 @@ public sealed class WorkloadCatalogTests
     [InlineData("anything")]
     public void Configure_NoEnvOverride_AutoDetectsFromCliPrerelease(string? value)
     {
-        IProcessEnvironment processEnvironment = Substitute.For<IProcessEnvironment>();
-        processEnvironment.Get(Constants.WorkloadsSourceEnvironmentVariable).Returns((string?)null);
-        processEnvironment.Get(Constants.WorkloadsPrereleaseEnvironmentVariable).Returns(value);
         ICliVersionProvider cliVersionProvider = StubCliVersion("5.0.0-preview.1");
-        WorkloadCatalogOptionsSetup setup = new(processEnvironment, cliVersionProvider);
+        WorkloadCatalogOptionsSetup setup = new(CreateConfigurationProvider(prerelease: value), cliVersionProvider);
         WorkloadCatalogOptions options = new();
 
         setup.Configure(options);
@@ -426,11 +422,8 @@ public sealed class WorkloadCatalogTests
     [Fact]
     public void Configure_StableCli_DefaultsToFalse()
     {
-        IProcessEnvironment processEnvironment = Substitute.For<IProcessEnvironment>();
-        processEnvironment.Get(Constants.WorkloadsSourceEnvironmentVariable).Returns((string?)null);
-        processEnvironment.Get(Constants.WorkloadsPrereleaseEnvironmentVariable).Returns((string?)null);
         ICliVersionProvider cliVersionProvider = StubCliVersion("5.0.0");
-        WorkloadCatalogOptionsSetup setup = new(processEnvironment, cliVersionProvider);
+        WorkloadCatalogOptionsSetup setup = new(CreateConfigurationProvider(), cliVersionProvider);
         WorkloadCatalogOptions options = new();
 
         setup.Configure(options);
@@ -441,11 +434,8 @@ public sealed class WorkloadCatalogTests
     [Fact]
     public void Configure_PrereleaseCli_EnvDisablesOverride()
     {
-        IProcessEnvironment processEnvironment = Substitute.For<IProcessEnvironment>();
-        processEnvironment.Get(Constants.WorkloadsSourceEnvironmentVariable).Returns((string?)null);
-        processEnvironment.Get(Constants.WorkloadsPrereleaseEnvironmentVariable).Returns("false");
         ICliVersionProvider cliVersionProvider = StubCliVersion("5.0.0-preview.1");
-        WorkloadCatalogOptionsSetup setup = new(processEnvironment, cliVersionProvider);
+        WorkloadCatalogOptionsSetup setup = new(CreateConfigurationProvider(prerelease: "false"), cliVersionProvider);
         WorkloadCatalogOptions options = new();
 
         setup.Configure(options);
@@ -456,10 +446,9 @@ public sealed class WorkloadCatalogTests
     [Fact]
     public void Configure_ResolvesSourceOverride()
     {
-        IProcessEnvironment processEnvironment = Substitute.For<IProcessEnvironment>();
-        processEnvironment.Get(Constants.WorkloadsSourceEnvironmentVariable).Returns("https://source.test/v3/index.json");
-        processEnvironment.Get(Constants.WorkloadsPrereleaseEnvironmentVariable).Returns((string?)null);
-        WorkloadCatalogOptionsSetup setup = new(processEnvironment, StubCliVersion("5.0.0"));
+        WorkloadCatalogOptionsSetup setup = new(
+            CreateConfigurationProvider(source: "https://source.test/v3/index.json"),
+            StubCliVersion("5.0.0"));
         WorkloadCatalogOptions options = new();
 
         setup.Configure(options);
@@ -740,6 +729,19 @@ public sealed class WorkloadCatalogTests
         provider.InformationalVersion.Returns(informational);
         provider.Version.Returns(informational.Split('-', '+')[0]);
         provider.IsPrerelease.Returns(informational.Contains('-'));
+        return provider;
+    }
+
+    private static ICliConfigurationProvider CreateConfigurationProvider(string? source = null, string? prerelease = null)
+    {
+        ICliConfigurationProvider provider = Substitute.For<ICliConfigurationProvider>();
+        provider.GetEnvironmentConfiguration(Arg.Any<string[]>()).Returns(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["WORKLOADS_SOURCE"] = source,
+                ["WORKLOADS_PRERELEASE"] = prerelease,
+            })
+            .Build());
         return provider;
     }
 }
