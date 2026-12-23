@@ -2,8 +2,10 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.Text.Json;
 using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Storage;
 using NSubstitute;
@@ -330,6 +332,69 @@ public class WorkloadListCommandTests
     }
 
     [Fact]
+    public async Task List_Json_IncludesStackWithSearchFieldNames()
+    {
+        var store = Substitute.For<IWorkloadStore>();
+        store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new WorkloadEntry
+            {
+                PackageId = "Pkg.Node",
+                PackageVersion = "1.0.0",
+                Stack = new StackDescriptor("typescript", "node", "TypeScript", "TypeScript apps"),
+            },
+            new WorkloadEntry { PackageId = "Pkg.Host", PackageVersion = "4.0.0" },
+        ]);
+
+        var cmd = new WorkloadListCommand(
+            _interaction,
+            Provider(NewInfo("Node", "Pkg.Node", "1.0.0", []), NewInfo("Host", "Pkg.Host", "4.0.0", [])),
+            store);
+        await InvokeAsync(cmd, "--format", "json");
+
+        JsonElement[] rows = ParseJsonRows();
+        rows[0].GetProperty("stack").GetRawText().Should().Be(
+            """{"stackIdentifier":"typescript","workerRuntime":"node","displayName":"TypeScript","description":"TypeScript apps"}""");
+        rows[1].TryGetProperty("stack", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task List_AllVersions_Json_IncludesEachVersionsStack()
+    {
+        var store = Substitute.For<IWorkloadStore>();
+        store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new WorkloadEntry { PackageId = "Pkg.A", PackageVersion = "1.0.0", Stack = new StackDescriptor("old", "node", "Old") },
+            new WorkloadEntry { PackageId = "Pkg.A", PackageVersion = "2.0.0", Stack = new StackDescriptor("new", "node", "New") },
+        ]);
+
+        var cmd = new WorkloadListCommand(_interaction, Provider(NewInfo("A", "Pkg.A", "2.0.0", [])), store);
+        await InvokeAsync(cmd, "--all-versions", "--format", "json");
+
+        ParseJsonRows()
+            .Select(row => (row.GetProperty("loaded").GetBoolean(), row.GetProperty("stack").GetProperty("stackIdentifier").GetString()))
+            .Should().Equal((true, "new"), (false, "old"));
+    }
+
+    [Theory]
+    [InlineData("--format", "json")]
+    [InlineData("--all-versions", "--format", "json")]
+    public async Task List_Json_NoStoreEntries_IncludesLoadedWorkloadStack(params string[] args)
+    {
+        RuntimeWorkloadInfo loaded = NewInfo("Python", "Pkg.Python", "1.0.0", ["python"]) with
+        {
+            Stack = new StackDescriptor("python", "python", "Python"),
+        };
+
+        var cmd = new WorkloadListCommand(_interaction, Provider(loaded), Substitute.For<IWorkloadStore>());
+        await InvokeAsync(cmd, args);
+
+        JsonElement stack = ParseJsonRows().Should().ContainSingle().Subject.GetProperty("stack");
+        stack.GetProperty("stackIdentifier").GetString().Should().Be("python");
+        stack.GetProperty("workerRuntime").GetString().Should().Be("python");
+    }
+
+    [Fact]
     public async Task List_HasFormatAndAllVersionsOptions()
     {
         var cmd = new WorkloadListCommand(_interaction, Provider(), Substitute.For<IWorkloadStore>());
@@ -362,6 +427,12 @@ public class WorkloadListCommandTests
 
         result.Errors.Should().ContainSingle();
         result.Errors[0].Message.Should().Contain("yaml");
+    }
+
+    private JsonElement[] ParseJsonRows()
+    {
+        string json = _interaction.Lines.Single(l => l.StartsWith("JSON: "))["JSON: ".Length..];
+        return JsonSerializer.Deserialize<JsonElement[]>(json)!;
     }
 
     private static IWorkloadProvider Provider(params WorkloadInfo[] workloads)
