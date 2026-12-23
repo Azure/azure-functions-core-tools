@@ -40,6 +40,10 @@ builder, or subject-name policy. Certificate-chain behavior is platform
 dependent, so release qualification must exercise supported Windows, Linux, and
 macOS environments with signed workload packages.
 
+If an alias has a first-party prerelease match but no first-party stable match,
+the CLI tells you to retry with `--prerelease`. If publisher verification fails
+for an alias install, the CLI reports the failure without recommending a bypass.
+
 ## Explicit development installs and updates
 
 Locally built packages are normally unsigned. Inspect the source and package
