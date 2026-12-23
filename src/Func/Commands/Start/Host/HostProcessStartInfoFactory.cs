@@ -18,6 +18,7 @@ internal sealed class HostProcessStartInfoFactory
     public const string WebsiteHostnameEnvironmentVariable = "WEBSITE_HOSTNAME";
     public const string AspNetCoreSuppressStatusMessagesEnvironmentVariable = "ASPNETCORE_SUPPRESSSTATUSMESSAGES";
     public const string HostingLifetimeLogLevelEnvironmentVariable = "Logging__LogLevel__Microsoft.Hosting.Lifetime";
+    public const string CliDebugEnvironmentVariable = "CLI_DEBUG";
 
     public HostProcessLaunchInfo Create(HostProcessStartContext context)
     {
@@ -85,6 +86,13 @@ internal sealed class HostProcessStartInfoFactory
         }
         startInfo.Environment.TryAdd(AspNetCoreSuppressStatusMessagesEnvironmentVariable, "true");
         startInfo.Environment[HostingLifetimeLogLevelEnvironmentVariable] = "None";
+        if (context.Options.Verbose)
+        {
+            // The host enables its detailed console diagnostics when CLI_DEBUG is set
+            // (the escape hatch usually provided through local.settings.json Values),
+            // so `--verbose` turns it on unless the person already set it explicitly.
+            startInfo.Environment.TryAdd(CliDebugEnvironmentVariable, "1");
+        }
 
         return new HostProcessLaunchInfo(startInfo, port, listenUri,
             localBaseUri.Uri, context.HostWorkload.PackageVersion);
