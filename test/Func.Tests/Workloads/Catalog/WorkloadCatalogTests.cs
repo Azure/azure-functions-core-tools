@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Install;
@@ -80,7 +81,7 @@ public sealed class WorkloadCatalogTests
                     """)
                 : SearchResponse();
         });
-        var packages = new WorkloadPackageSource(NewCatalog((nuget, client)), Substitute.For<IWorkloadPackageInspector>(), Options.Create(new WorkloadCatalogOptions()));
+        var packages = new WorkloadPackageSource(NewCatalog((nuget, client)), Substitute.For<IWorkloadPackageInspector>(), Options.Create(new WorkloadCatalogOptions()), new BundleVersionChannelPolicy());
 
         var result = await packages.ResolveAsync("comet", null, nuget.Source, false, false, TestContext.Current.CancellationToken);
 
@@ -272,7 +273,7 @@ public sealed class WorkloadCatalogTests
             page["data"]![0]!["title"] = "Comet";
             return page;
         });
-        var source = new WorkloadPackageSource(NewCatalog((_defaultSource, client)), Substitute.For<IWorkloadPackageInspector>(), Options.Create(new WorkloadCatalogOptions()));
+        var source = new WorkloadPackageSource(NewCatalog((_defaultSource, client)), Substitute.For<IWorkloadPackageInspector>(), Options.Create(new WorkloadCatalogOptions()), new BundleVersionChannelPolicy());
 
         var act = () => source.ResolveAsync("comet", null, _defaultSource.Source, false, false, TestContext.Current.CancellationToken);
 

@@ -8,13 +8,15 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Workloads.Install;
 
 internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadPackageInspector packageInspector,
-    IOptions<WorkloadCatalogOptions> catalogOptions) : IWorkloadPackageSource
+    IOptions<WorkloadCatalogOptions> catalogOptions, IWorkloadVersionChannelPolicy channelPolicy) : IWorkloadPackageSource
 {
     private readonly IWorkloadCatalog _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
     private readonly IWorkloadPackageInspector _packageInspector =
         packageInspector ?? throw new ArgumentNullException(nameof(packageInspector));
     private readonly WorkloadCatalogOptions _catalogOptions =
         catalogOptions?.Value ?? throw new ArgumentNullException(nameof(catalogOptions));
+    private readonly IWorkloadVersionChannelPolicy _channelPolicy =
+        channelPolicy ?? throw new ArgumentNullException(nameof(channelPolicy));
 
     public async Task<ResolvedPackage> ResolveAsync(string packageId, NuGetVersion? version, string? source,
         bool? includePrerelease, bool exact, CancellationToken cancellationToken = default)
@@ -24,12 +26,18 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
         bool effectiveIncludePrerelease = IncludePrerelease(includePrerelease);
         if (!exact && await FindAliasAsync(packageId, version, source, effectiveIncludePrerelease, cancellationToken) is { } alias)
         {
-            return alias;
+            // Alias search reports the highest version, which may sit on another channel.
+            if (version is not null || _channelPolicy.GetChannelFilter(alias.PackageId, currentVersion: null, effectiveIncludePrerelease) is null)
+            {
+                return alias;
+            }
+
+            packageId = alias.PackageId;
+            source = alias.Source.Source;
         }
 
         ResolvedPackage? resolved = version is null
-            ? await _catalog.ResolveLatestVersionAsync(
-                packageId, effectiveIncludePrerelease, currentVersion: null, allowMajor: true, source, cancellationToken)
+            ? await ResolveLatestCoreAsync(packageId, effectiveIncludePrerelease, currentVersion: null, allowMajor: true, source, cancellationToken)
             : await _catalog.ResolveVersionAsync(packageId, version, source, cancellationToken);
         if (resolved is not null)
         {
@@ -49,7 +57,23 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
         ArgumentNullException.ThrowIfNull(currentVersion);
 
-        return _catalog.ResolveLatestVersionAsync(packageId, IncludePrerelease(includePrerelease), currentVersion, allowMajor, source, cancellationToken);
+        return ResolveLatestCoreAsync(packageId, IncludePrerelease(includePrerelease), currentVersion, allowMajor, source, cancellationToken);
+    }
+
+    private Task<ResolvedPackage?> ResolveLatestCoreAsync(string packageId, bool includePrerelease, NuGetVersion? currentVersion,
+        bool allowMajor, string? source, CancellationToken cancellationToken)
+    {
+        if (_channelPolicy.GetChannelFilter(packageId, currentVersion, includePrerelease) is not { } matchesChannel)
+        {
+            return _catalog.ResolveLatestVersionAsync(packageId, includePrerelease, currentVersion, allowMajor, source, cancellationToken);
+        }
+
+        return _catalog.ResolveLatestVersionOnChannelAsync(
+            packageId,
+            version => matchesChannel(version) && (allowMajor || currentVersion is null || version.Major == currentVersion.Major),
+            versionRange: null,
+            source,
+            cancellationToken);
     }
 
     public async Task<ResolvedPackage> ResolveImplementationAsync(InspectedWorkloadPackage pointer,
