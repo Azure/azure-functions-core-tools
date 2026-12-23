@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Storage;
 using NuGet.Versioning;
@@ -263,7 +264,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             !entry.IsImplicitlyInstalled,
             entry.InstallRefCount,
             DescribeOwnership(entry),
-            loaded);
+            loaded,
+            entry.Stack);
     }
 
     private static ListRow CreateLegacyRow(WorkloadInfo workload)
@@ -279,7 +281,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             IsExplicitlyInstalled: true,
             InstallRefCount: 1,
             Ownership: "explicit",
-            Loaded: null);
+            Loaded: null,
+            Stack: workload.Stack);
 
     private static string DescribeOwnership(WorkloadEntry entry)
     {
@@ -336,6 +339,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
     /// Row projection used for both table/grouped rendering and JSON output.
     /// Property names are camelCased by the JSON serializer. <c>Loaded</c>
     /// is only emitted by <c>--all-versions</c>; the loaded view omits it.
+    /// <c>Stack</c> is only emitted for stack workloads, with the same field
+    /// names as <c>azfunc workload search --format json</c>.
     /// </summary>
     internal sealed record ListRow(
         string PackageId,
@@ -349,7 +354,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         bool IsExplicitlyInstalled,
         int InstallRefCount,
         string Ownership,
-        bool? Loaded);
+        bool? Loaded,
+        StackDescriptor? Stack);
 
     private sealed class PackageVersionKeyComparer : IEqualityComparer<(string PackageId, string Version)>
     {
