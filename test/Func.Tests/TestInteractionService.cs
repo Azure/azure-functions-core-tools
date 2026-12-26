@@ -56,6 +56,10 @@ internal class TestInteractionService : IInteractionService
 
     public void WriteError(string message) => _lines.Add($"ERROR: {message}");
 
+    public int WaitForKeyCallCount { get; private set; }
+
+    public void WaitForKey() => WaitForKeyCallCount++;
+
     public void WriteWarning(string message) => _lines.Add($"WARNING: {message}");
 
     public void WriteDefinitionList(IEnumerable<DefinitionItem> items)
