@@ -22,3 +22,4 @@
 - Publish the CLI with ReadyToRun for faster startup at the cost of a larger download. (#6255)
 - Update dependencies to fix vulnerabilities, including `System.Text.Json` 11.0.1. (#6342)
 - **Compatibility:** This release includes breaking changes to the workload contract. Workloads must be rebuilt against the matching Abstractions 5.0.0-rc.3 package. (#6256, #6346)
+- `azfunc workload list --format json` includes a `stack` object for stack workloads, with the same fields as `azfunc workload search --format json`. (#6364)
