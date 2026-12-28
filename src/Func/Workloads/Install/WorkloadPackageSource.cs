@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
 using NuGet.Versioning;
@@ -24,12 +25,18 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
         bool effectiveIncludePrerelease = IncludePrerelease(includePrerelease);
         if (!exact && await FindAliasAsync(packageId, version, source, effectiveIncludePrerelease, cancellationToken) is { } alias)
         {
-            return alias;
+            // Alias search reports the highest version, which may sit on another channel.
+            if (version is not null || BundleHelpers.GetWorkloadChannelFilter(alias.PackageId, currentVersion: null, effectiveIncludePrerelease) is null)
+            {
+                return alias;
+            }
+
+            packageId = alias.PackageId;
+            source = alias.Source.Source;
         }
 
         ResolvedPackage? resolved = version is null
-            ? await _catalog.ResolveLatestVersionAsync(
-                packageId, effectiveIncludePrerelease, currentVersion: null, allowMajor: true, source, cancellationToken)
+            ? await ResolveLatestCoreAsync(packageId, effectiveIncludePrerelease, currentVersion: null, allowMajor: true, source, cancellationToken)
             : await _catalog.ResolveVersionAsync(packageId, version, source, cancellationToken);
         if (resolved is not null)
         {
@@ -49,7 +56,23 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
         ArgumentNullException.ThrowIfNull(currentVersion);
 
-        return _catalog.ResolveLatestVersionAsync(packageId, IncludePrerelease(includePrerelease), currentVersion, allowMajor, source, cancellationToken);
+        return ResolveLatestCoreAsync(packageId, IncludePrerelease(includePrerelease), currentVersion, allowMajor, source, cancellationToken);
+    }
+
+    private Task<ResolvedPackage?> ResolveLatestCoreAsync(string packageId, bool includePrerelease, NuGetVersion? currentVersion,
+        bool allowMajor, string? source, CancellationToken cancellationToken)
+    {
+        if (BundleHelpers.GetWorkloadChannelFilter(packageId, currentVersion, includePrerelease) is not { } matchesChannel)
+        {
+            return _catalog.ResolveLatestVersionAsync(packageId, includePrerelease, currentVersion, allowMajor, source, cancellationToken);
+        }
+
+        return _catalog.ResolveLatestVersionOnChannelAsync(
+            packageId,
+            version => matchesChannel(version) && (allowMajor || currentVersion is null || version.Major == currentVersion.Major),
+            versionRange: null,
+            source,
+            cancellationToken);
     }
 
     public async Task<ResolvedPackage> ResolveImplementationAsync(InspectedWorkloadPackage pointer,
