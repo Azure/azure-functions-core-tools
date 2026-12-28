@@ -48,9 +48,8 @@ internal class NuGetProtocolSourceClient(SourceRepository repository)
 
         bool useServerFilter = typedSearchUrl is not null;
         Uri? packageBaseUrl = useServerFilter ? null : serviceIndex?.GetServiceEntryUri("PackageBaseAddress/3.0.0");
-        CatalogSearchQuery page = useServerFilter || !string.IsNullOrWhiteSpace(query.Filter)
-            ? query
-            : query with { Filter = ClientFilteredPackagePrefix };
+        bool restrictToCliPrefix = !useServerFilter && string.IsNullOrWhiteSpace(query.Filter);
+        CatalogSearchQuery page = restrictToCliPrefix ? query with { Filter = ClientFilteredPackagePrefix } : query;
         bool includePrerelease = query.IncludePrerelease == true;
         bool hasUnconfirmedHits = false;
         HashSet<string> visited = [with(StringComparer.OrdinalIgnoreCase)];
@@ -82,7 +81,7 @@ internal class NuGetProtocolSourceClient(SourceRepository repository)
                     continue;
                 }
 
-                if (!useServerFilter && !HasClientFilteredPrefix(hit.PackageId))
+                if (restrictToCliPrefix && !HasClientFilteredPrefix(hit.PackageId))
                 {
                     continue;
                 }

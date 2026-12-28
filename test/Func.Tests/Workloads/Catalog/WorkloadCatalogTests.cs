@@ -150,6 +150,31 @@ public sealed class WorkloadCatalogTests
     }
 
     [Fact]
+    public async Task SearchAsync_LegacySourceWithFilter_KeepsMatchingWorkloadOutsideCliPrefix()
+    {
+        var index = new ServiceIndexResourceV3(JObject.Parse("""
+            {"version":"3.0.0","resources":[
+                {"@id":"https://legacy.test/query","@type":"SearchQueryService/3.0.0-beta"}
+            ]}
+            """), DateTime.UtcNow);
+        List<string?> queries = [];
+        var client = new FakeClient(TestRepository.Build(_defaultSource, index), null, uri =>
+        {
+            queries.Add(System.Web.HttpUtility.ParseQueryString(uri.Query)["q"]);
+            return JObject.Parse("""
+                {"totalHits":1,"data":[{"id":"Contoso.DevKit","version":"1.0.0","packageTypes":["FuncCliWorkload"]}]}
+                """);
+        });
+        WorkloadCatalog catalog = NewCatalog((_defaultSource, client));
+
+        IReadOnlyList<CatalogSearchResult> results = await catalog.SearchAsync(
+            new CatalogSearchQuery { Filter = "Contoso.DevKit" }, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.PackageId.Should().Be("Contoso.DevKit");
+        queries.Should().Equal("Contoso.DevKit");
+    }
+
+    [Fact]
     public async Task SearchAsync_ZeroTotalOnShortPage_ContinuesToNextPage()
     {
         var index = new ServiceIndexResourceV3(JObject.Parse("""
