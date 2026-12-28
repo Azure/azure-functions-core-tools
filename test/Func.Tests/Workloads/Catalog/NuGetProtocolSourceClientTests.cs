@@ -157,9 +157,9 @@ public sealed class NuGetProtocolSourceClientTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SearchWorkloadAsync_LegacyFeed_FiltersPackagesAndVersionsByManifest(bool allVersions)
+    public async Task SearchWorkloadAsync_LegacyFeed_SearchesCliPrefixAndFiltersPackagesAndVersionsByManifest(bool allVersions)
     {
-        const string workloadId = "Tools.Sample";
+        const string workloadId = "Azure.Functions.Cli.Tools.Sample";
         const string preview = "2.0.0-Preview.1+Build.7";
         var index = new ServiceIndexResourceV3(JObject.Parse("""
             {"version":"3.0.0","resources":[
@@ -169,33 +169,37 @@ public sealed class NuGetProtocolSourceClientTests
             """), DateTime.UtcNow);
         var registration = Substitute.For<PackageMetadataResource>();
         IPackageSearchMetadata[] versions = [VersionMetadata(workloadId, "0.9.0"), VersionMetadata(workloadId, "1.0.0"), VersionMetadata(workloadId, preview)];
-        IPackageSearchMetadata library = VersionMetadata("Library", "1.0.0");
+        IPackageSearchMetadata library = VersionMetadata("Azure.Functions.Cli.Library", "1.0.0");
         registration.GetMetadataAsync(workloadId, true, false, Arg.Any<SourceCacheContext>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IEnumerable<IPackageSearchMetadata>>(versions));
-        registration.GetMetadataAsync("Library", true, false, Arg.Any<SourceCacheContext>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
+        registration.GetMetadataAsync("Azure.Functions.Cli.Library", true, false, Arg.Any<SourceCacheContext>(), Arg.Any<ILogger>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IEnumerable<IPackageSearchMetadata>>([library]));
         using var clientHandler = new HttpClientHandler();
         using var handler = new FeedHttpHandler(uri => uri.PathAndQuery switch
         {
+            var path when uri.AbsolutePath == "/query" && !path.StartsWith("/query?q=Azure.Functions.Cli&", StringComparison.Ordinal) =>
+                throw new InvalidOperationException($"Unexpected search: {uri}"),
             var path when uri.AbsolutePath == "/query" && path.Contains("skip=0&", StringComparison.Ordinal) => """
                 {"totalHits":0,"data":[
-                    {"id":"Library","version":"1.0.0","tags":"func-workload"},
-                    {"id":"Tools.Sample.win-x64","version":"2.0.0","tags":"func-workload rid:win-x64"}
+                    {"id":"Azure.Functions.Cli.Library","version":"1.0.0","tags":"func-workload"},
+                    {"id":"Azure.Functions.Cli.Tools.Sample.win-x64","version":"2.0.0","tags":"func-workload rid:win-x64"}
                 ]}
                 """,
             var path when uri.AbsolutePath == "/query" && path.Contains("skip=2&", StringComparison.Ordinal) => $$"""
                 {"totalHits":0,"data":[
                     {"id":"{{workloadId}}","version":"{{preview}}"},
-                    {"id":"Templates.Sample","version":"1.0.0","packageTypes":["FuncTemplate"]}
+                    {"id":"Contoso.Tools","version":"1.0.0"}
                 ]}
                 """,
             var path when uri.AbsolutePath == "/query" && path.Contains("skip=4&", StringComparison.Ordinal) =>
                 """{"totalHits":0,"data":[]}""",
-            "/flat/library/1.0.0/library.nuspec" or "/flat/tools.sample/1.0.0/tools.sample.nuspec" =>
+            "/flat/azure.functions.cli.library/1.0.0/azure.functions.cli.library.nuspec"
+                or "/flat/azure.functions.cli.tools.sample/1.0.0/azure.functions.cli.tools.sample.nuspec" =>
                 "<package><metadata /></package>",
-            "/flat/tools.sample.win-x64/2.0.0/tools.sample.win-x64.nuspec" =>
+            "/flat/azure.functions.cli.tools.sample.win-x64/2.0.0/azure.functions.cli.tools.sample.win-x64.nuspec" =>
                 """<package><metadata><packageTypes><packageType name="FuncCliWorkloadRidPackage" /></packageTypes></metadata></package>""",
-            "/flat/tools.sample/2.0.0-preview.1/tools.sample.nuspec" or "/flat/tools.sample/0.9.0/tools.sample.nuspec" =>
+            "/flat/azure.functions.cli.tools.sample/2.0.0-preview.1/azure.functions.cli.tools.sample.nuspec"
+                or "/flat/azure.functions.cli.tools.sample/0.9.0/azure.functions.cli.tools.sample.nuspec" =>
                 """<package><metadata><packageTypes><packageType name="funccliworkload" /></packageTypes></metadata></package>""",
             _ => throw new InvalidOperationException($"Unexpected request: {uri}"),
         });

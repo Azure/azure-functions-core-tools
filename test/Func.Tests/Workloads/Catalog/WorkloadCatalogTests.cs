@@ -141,7 +141,7 @@ public sealed class WorkloadCatalogTests
                 {"@id":"https://legacy.test/query","@type":"SearchQueryService/3.0.0-beta"}
             ]}
             """), DateTime.UtcNow);
-        var client = new FakeClient(TestRepository.Build(_defaultSource, index), SearchResponse(("untagged", "1.0.0")));
+        var client = new FakeClient(TestRepository.Build(_defaultSource, index), SearchResponse(("Azure.Functions.Cli.Untagged", "1.0.0")));
         var catalog = NewCatalog((_defaultSource, client));
 
         var act = () => catalog.SearchAsync(new(), TestContext.Current.CancellationToken);
@@ -166,7 +166,7 @@ public sealed class WorkloadCatalogTests
             JArray hits = skip switch
             {
                 0 => JArray.Parse("""[{"id":"Library","version":"1.0.0","packageTypes":["Dependency"]}]"""),
-                1 => JArray.Parse("""[{"id":"Contoso.DevKit","version":"1.0.0","packageTypes":["FuncCliWorkload"]}]"""),
+                1 => JArray.Parse("""[{"id":"Azure.Functions.Cli.Workloads.DevKit","version":"1.0.0","packageTypes":["FuncCliWorkload"]}]"""),
                 _ => [],
             };
             return new JObject { ["totalHits"] = 0, ["data"] = hits };
@@ -176,7 +176,7 @@ public sealed class WorkloadCatalogTests
         IReadOnlyList<CatalogSearchResult> results = await catalog.SearchAsync(
             new CatalogSearchQuery { Take = 2 }, TestContext.Current.CancellationToken);
 
-        results.Should().ContainSingle().Which.PackageId.Should().Be("Contoso.DevKit");
+        results.Should().ContainSingle().Which.PackageId.Should().Be("Azure.Functions.Cli.Workloads.DevKit");
         offsets.Should().Equal(0, 1, 2);
     }
 
