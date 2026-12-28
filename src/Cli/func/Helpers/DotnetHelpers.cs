@@ -315,7 +315,7 @@ namespace Azure.Functions.Cli.Helpers
         /// e.g. with UseArtifactsOutput or an OutputPath defined in Directory.Build.props.
         /// </summary>
         /// <param name="projectDirectory">Directory containing the project file.</param>
-        /// <returns>The output directory, or null when the project builds into its own bin folder.</returns>
+        /// <returns>The output directory, or null when the project builds into its own bin folder or the directory can't be determined.</returns>
         internal static async Task<string> GetRedirectedOutputDirectoryAsync(string projectDirectory)
         {
             var exe = new Executable(
