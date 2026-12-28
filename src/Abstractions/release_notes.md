@@ -1,5 +1,3 @@
-### Azure Functions CLI Abstractions 5.0.0-rc.3
+### Azure Functions CLI Abstractions <version>
 
-- **Breaking:** Update `IStartHostOptionContributor` implementations to expose `Options` and implement `Configure(IFuncCommandOptionValues)` in place of `GetStartOptions(StartOptionRegistry)` and `Configure(ParseResult)`, then rebuild. `StartOptionRegistry` is removed. Global option names and aliases such as `--verbose` and `-h` are reserved. Declare run options without defaults and apply stack-specific defaults in `Configure`. Abstractions no longer depends on `System.CommandLine`, so workloads that use it privately must reference it directly. (#6346)
-- **Breaking:** Template post-actions now use `IDirectory` and `IFile` instead of path strings. `PostActionOutputs.BasePath` is replaced by `OutputDirectory`, `PrimaryOutputs` is now `IReadOnlyList<IFile>`, and `GetConfiguredFiles`, `TryGetConfiguredFiles`, `RestorePostAction`, and `AddReferencePostAction<TReference>` now return and accept `IFile` targets. `PostActionPathExtensions` is removed, and `IFileSystemEntry.LastWriteTimeUtc` now has a setter. (#6256)
-- **Compatibility:** `GetValue` now returns `null` instead of an empty array for omitted array options that have no default or an explicit `null` default. (#6346)
+- <entry>
