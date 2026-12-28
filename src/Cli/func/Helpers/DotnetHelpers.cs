@@ -349,9 +349,11 @@ namespace Azure.Functions.Cli.Helpers
             }
 
             // Compare against MSBuild's view of the project directory: it resolves symlinks, projectDirectory may not.
+            // Linux file systems are case-sensitive, so BIN/ there is a different directory than bin/.
+            StringComparison pathComparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
             string defaultOutputRoot = Path.Combine(properties.Value<string>("MSBuildProjectDirectory") ?? projectDirectory, "bin") + Path.DirectorySeparatorChar;
             bool isRedirected = string.Equals(properties.Value<string>("UseArtifactsOutput"), "true", StringComparison.OrdinalIgnoreCase)
-                || !Path.GetFullPath(targetDir).StartsWith(defaultOutputRoot, StringComparison.OrdinalIgnoreCase);
+                || !Path.GetFullPath(targetDir).StartsWith(defaultOutputRoot, pathComparison);
 
             return isRedirected ? targetDir : null;
         }

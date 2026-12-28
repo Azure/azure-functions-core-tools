@@ -315,9 +315,15 @@ namespace Azure.Functions.Cli.UnitTests.HelperTests
         [InlineData("<UseArtifactsOutput>true</UseArtifactsOutput>", "artifacts/bin/App/debug")]
         [InlineData("<OutputPath>$(MSBuildThisFileDirectory)out/</OutputPath>", "out/net8.0")]
         [InlineData("<OutputPath>bin/custom/</OutputPath>", null)]
+        [InlineData("<OutputPath>BIN/custom/</OutputPath>", "App/BIN/custom/net8.0", true)]
         [InlineData("<UseArtifactsOutput>true</UseArtifactsOutput><TargetFrameworks>net8.0;net9.0</TargetFrameworks>", null)]
-        public async Task GetRedirectedOutputDirectoryAsync_ReturnsMSBuildOutputDirectory_OnlyWhenRedirected(string buildProps, string expectedRelativePath)
+        public async Task GetRedirectedOutputDirectoryAsync_ReturnsMSBuildOutputDirectory_OnlyWhenRedirected(string buildProps, string expectedRelativePath, bool redirectedOnlyOnCaseSensitiveFileSystem = false)
         {
+            if (redirectedOnlyOnCaseSensitiveFileSystem && !OperatingSystem.IsLinux())
+            {
+                expectedRelativePath = null;
+            }
+
             string rootName = $"func-output-tests-{Guid.NewGuid():N}";
             string root = Path.Combine(Path.GetTempPath(), rootName);
             string projectDirectory = Path.Combine(root, "App");

@@ -802,7 +802,10 @@ namespace Azure.Functions.Cli.Actions.HostActions
                 }
 
                 _dotnetProjectDirectory = Environment.CurrentDirectory;
-                await DotnetHelpers.BuildAndChangeDirectory(Path.Combine("bin", "output"), string.Empty, honorProjectOutputPath: true);
+
+                // In-proc apps keep bin/output: their child host starts in the output directory and finds the project file, and with it the user secrets, by walking up from there.
+                bool honorProjectOutputPath = WorkerRuntimeLanguageHelper.IsDotnetIsolated(GlobalCoreToolsSettings.CurrentWorkerRuntime);
+                await DotnetHelpers.BuildAndChangeDirectory(Path.Combine("bin", "output"), string.Empty, honorProjectOutputPath);
             }
             else if (GlobalCoreToolsSettings.CurrentWorkerRuntime == WorkerRuntime.Powershell && !CommandChecker.CommandExists("dotnet"))
             {
