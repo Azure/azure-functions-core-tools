@@ -440,7 +440,8 @@ internal sealed class PythonFunctionsProject : FunctionsProject
         FunctionsProjectHostRunContext context, string root, bool usePipFallback, CancellationToken cancellationToken)
     {
         IFile requirements = WorkingDirectory.GetFile(RequirementsFileName);
-        if (context.Offline && requirements.Exists)
+        bool reuseExistingVenv = context.Offline && requirements.Exists;
+        if (reuseExistingVenv && usePipFallback)
         {
             throw new GracefulException(
                 "Python dependency synchronization from requirements.txt cannot run safely with --offline. Remove --offline to install dependencies.",
@@ -451,6 +452,14 @@ internal sealed class PythonFunctionsProject : FunctionsProject
 
         if (!venvAlreadyExisted)
         {
+            if (reuseExistingVenv)
+            {
+                throw new GracefulException(
+                    $"An existing Python virtual environment is required with --offline when {RequirementsFileName} is present. "
+                    + "Run 'azfunc run' without --offline to create the environment and install dependencies.",
+                    isUserError: true);
+            }
+
             context.Reporter.ReportStatus($"Creating Python virtual environment in {Path.GetFileName(venvPath)}");
 
             int exitCode = await RunCreateVenv(
@@ -469,7 +478,17 @@ internal sealed class PythonFunctionsProject : FunctionsProject
         }
 
         string venvPython = GetVenvExecutablePath(venvPath, "python");
-        string? majorMinor = await ReadPythonVersion(venvPython, cancellationToken).ConfigureAwait(false);
+        string? majorMinor = reuseExistingVenv && !FileSystem.FileExists(venvPython)
+            ? null
+            : await ReadPythonVersion(venvPython, cancellationToken).ConfigureAwait(false);
+        if (reuseExistingVenv && string.IsNullOrEmpty(majorMinor))
+        {
+            throw new GracefulException(
+                $"Could not verify the Python interpreter at '{venvPython}' with --offline. "
+                + "Repair or recreate the virtual environment, then run 'azfunc run' without --offline to install dependencies.",
+                isUserError: true);
+        }
+
         if (!string.IsNullOrEmpty(majorMinor) && !IsSupportedPythonVersion(majorMinor))
         {
             throw new GracefulException(
@@ -478,6 +497,16 @@ internal sealed class PythonFunctionsProject : FunctionsProject
         }
 
         string? workerVersion = ValidateWorkerVersion(context, majorMinor, venvPath, PythonPackageManager.Pip);
+
+        if (context.Offline)
+        {
+            if (reuseExistingVenv)
+            {
+                context.Reporter.WriteLog("Skipped Python dependency synchronization because --offline was set.");
+            }
+
+            return (venvPath, workerVersion);
+        }
 
         if (requirements.Exists)
         {
