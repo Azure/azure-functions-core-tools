@@ -45,7 +45,9 @@ Compact mode uses the terminal's alternate screen with a fixed header,
 scrollable log pane, and footer. It does not erase the shell's scrollback.
 Initialization remains outside full-screen mode: startup steps and prompts
 finish before the dashboard takes ownership of terminal input. Completed
-initialization steps are replayed into the dashboard before host logs.
+initialization steps are replayed into the dashboard before host logs. Warning
+lines are marked with `[warn]`. If a later initialization step fails, warnings
+from earlier steps remain visible in the final checklist.
 
 If startup used managed interactive prompt input on Unix, the run stays in plain
 mode with a notice rather than risk losing bytes buffered by the prompt reader.
@@ -190,6 +192,7 @@ terminal versions depends on their configuration.
 Plain mode writes initialization status and streaming human-readable host
 output without full-screen input, mouse capture, or live redraws. Use it for
 CI, redirected output, normal shell scrollback, and text-oriented tooling.
+Initialization warnings are prefixed with `[warn]`.
 
 `[function discovered]` reports function metadata, not listener readiness.
 Check the following host errors and invocation results: a discovered function
