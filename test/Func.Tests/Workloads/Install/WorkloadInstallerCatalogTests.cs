@@ -252,7 +252,7 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
         _catalog.ResolveLatestVersionAsync(
                 "real.workload.id", true, null, true, null, Arg.Any<CancellationToken>())
             .Returns(resolved);
-        _catalog.DownloadAsync(resolved, Arg.Any<CancellationToken>())
+        _catalog.DownloadAsync(resolved with { IsAliasMatch = true }, Arg.Any<CancellationToken>())
             .Returns(_ => File.OpenRead(nupkg));
 
         WorkloadInstaller installer = NewInstaller();
@@ -282,7 +282,7 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
                 new CatalogSearchResult(
                     "node.pkg", NuGetVersion.Parse("1.0.0"), null, null, ["node"], source),
             ]);
-        _catalog.DownloadAsync(resolved, Arg.Any<CancellationToken>())
+        _catalog.DownloadAsync(resolved with { IsAliasMatch = true }, Arg.Any<CancellationToken>())
             .Returns(_ => File.OpenRead(nupkg));
 
         WorkloadInstaller installer = NewInstaller();
@@ -458,7 +458,7 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
         _catalog.ResolveVersionAsync(
                 implementationId, NuGetVersion.Parse(version), source.Source, Arg.Any<CancellationToken>())
             .Returns(implementationResolved);
-        _catalog.DownloadAsync(pointerResolved, Arg.Any<CancellationToken>())
+        _catalog.DownloadAsync(pointerResolved with { IsAliasMatch = true }, Arg.Any<CancellationToken>())
             .Returns(_ => File.OpenRead(pointerPath));
         _catalog.DownloadAsync(implementationResolved, Arg.Any<CancellationToken>())
             .Returns(_ => File.OpenRead(implementationPath));

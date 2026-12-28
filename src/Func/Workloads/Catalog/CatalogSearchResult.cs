@@ -55,4 +55,7 @@ internal sealed record CatalogSearchResult(
 /// A package id + version pinned to the source it was discovered on. Returned
 /// by the resolve methods so the caller can download without re-resolving.
 /// </summary>
-internal sealed record ResolvedPackage(string PackageId, NuGetVersion Version, PackageSource Source);
+internal sealed record ResolvedPackage(string PackageId, NuGetVersion Version, PackageSource Source)
+{
+    public bool IsAliasMatch { get; init; }
+}

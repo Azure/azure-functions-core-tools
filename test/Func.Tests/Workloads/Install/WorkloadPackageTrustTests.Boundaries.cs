@@ -305,8 +305,10 @@ public sealed partial class WorkloadPackageTrustTests
         await Catalog.DidNotReceive().DownloadAsync(Arg.Is<ResolvedPackage>(p => p.PackageId == implementationId), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task ForcedPointerInstall_RejectsUnsignedReplacementWithoutChangingHistoricalPayload()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ForcedPointerInstall_RejectsUnsignedReplacementWithoutChangingHistoricalPayload(bool exact)
     {
         const string id = "azure.functions.cli.workloads.test";
         const string implementationId = id + ".win-x64";
@@ -315,16 +317,23 @@ public sealed partial class WorkloadPackageTrustTests
         string pointer = await SignAsync(BuildPointerNupkg(id, "1.1.0", $$"""{"win-x64":"{{implementationId}}"}"""), root, author);
         string implementation = BuildRidImplementationNupkg(implementationId, "1.1.0", "win-x64");
         ConfigurePointerCatalog(id, "1.1.0", pointer, implementation);
+        const string alias = "sample";
+        ResolvedPackage resolved = NewResolved(id, "1.1.0");
+        Catalog.SearchAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .Returns([new CatalogSearchResult(id, resolved.Version, null, null, [alias], resolved.Source) { Kind = "rid-pointer" }]);
+        Catalog.DownloadAsync(resolved with { IsAliasMatch = true }, Arg.Any<CancellationToken>()).Returns(_ => File.OpenRead(pointer));
         InstallImplementationOnDisk(implementationId, "1.1.0", "win-x64");
         string marker = Path.Combine(Paths.GetInstallDirectory(implementationId, "1.1.0"), "historical.txt");
         File.WriteAllText(marker, "preserve");
         Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
             [new WorkloadEntry { PackageId = implementationId, PackageVersion = "1.1.0", RuntimeIdentifier = "win-x64" }]);
         WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), packageTrust: new TestRootTrust(root));
-        Func<Task> act = () => installer.InstallFromCatalogAsync(id, null, null, false, true, true);
+        Func<Task> act = () => installer.InstallFromCatalogAsync(
+            exact ? id : alias, null, null, false, exact, true, cancellationToken: TestContextToken());
 
-        await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary package author signature*");
+        var exception = await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary package author signature*");
 
+        exception.Which.Message.Contains("--allow-untrusted", StringComparison.Ordinal).Should().Be(exact);
         File.ReadAllText(marker).Should().Be("preserve");
         await Catalog.Received(1).DownloadAsync(Arg.Is<ResolvedPackage>(p => p.PackageId == implementationId), Arg.Any<CancellationToken>());
         await Store.DidNotReceive().SaveWorkloadAsync(Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
@@ -374,9 +383,10 @@ public sealed partial class WorkloadPackageTrustTests
         Action<int>? onAcquired = null)
     {
         IWorkloadPackageTrust trust = Substitute.For<IWorkloadPackageTrust>();
-        trust.AcquireAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        trust.AcquireAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>(), Arg.Any<bool>()).Returns(async call =>
         {
-            WorkloadPackageSnapshot snapshot = await inner.AcquireAsync(call.Arg<string>(), call.Arg<bool>(), call.Arg<CancellationToken>());
+            WorkloadPackageSnapshot snapshot = await inner.AcquireAsync(
+                call.Arg<string>(), call.ArgAt<bool>(1), call.Arg<CancellationToken>(), call.ArgAt<bool>(3));
             snapshots.Add(snapshot);
             onAcquired?.Invoke(snapshots.Count);
             return snapshot;

@@ -8,5 +8,9 @@ namespace Azure.Functions.Cli.Workloads.Install;
 /// </summary>
 internal interface IWorkloadPackageTrust
 {
-    public Task<WorkloadPackageSnapshot> AcquireAsync(string path, bool allowUntrusted, CancellationToken cancellationToken);
+    public Task<WorkloadPackageSnapshot> AcquireAsync(
+        string path,
+        bool allowUntrusted,
+        CancellationToken cancellationToken,
+        bool suggestAllowUntrusted = true);
 }

@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
+using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -37,6 +38,28 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
         MetadataReader.ReceivedCalls().Should().BeEmpty();
         Store.ReceivedCalls().Should().BeEmpty();
         File.Exists(package).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CatalogInstall_PublisherRejectionSuggestsBypassOnlyForDirectId(bool exact)
+    {
+        const string alias = "sample";
+        string package = BuildNupkg(id: OfficialId);
+        ResolvedPackage resolved = NewResolved(OfficialId, "1.0.0");
+        Catalog.SearchAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .Returns([new CatalogSearchResult(OfficialId, resolved.Version, null, null, [alias], resolved.Source)]);
+        Catalog.ResolveLatestVersionAsync(OfficialId, false, null, true, null, Arg.Any<CancellationToken>()).Returns(resolved);
+        Catalog.DownloadAsync(Arg.Is<ResolvedPackage>(p => p.PackageId == OfficialId), Arg.Any<CancellationToken>())
+            .Returns(_ => File.OpenRead(package));
+        WorkloadInstaller installer = NewInstaller(packageTrust: new WorkloadPackageTrust());
+
+        Func<Task> act = () => installer.InstallFromCatalogAsync(
+            exact ? OfficialId : alias, null, null, false, exact, false, cancellationToken: TestContextToken());
+
+        var exception = await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary package author signature*");
+        exception.Which.Message.Contains("--allow-untrusted", StringComparison.Ordinal).Should().Be(exact);
     }
 
     [Fact]

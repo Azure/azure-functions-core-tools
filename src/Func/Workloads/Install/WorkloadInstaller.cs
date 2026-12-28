@@ -112,7 +112,8 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         }
 
         using TemporaryWorkloadPackageFile packageDownload = await _packageSource.DownloadAsync(resolved, progress, cancellationToken);
-        using WorkloadPackageSnapshot snapshot = await _packageTrust.AcquireAsync(packageDownload.Path, allowUntrusted, cancellationToken);
+        using WorkloadPackageSnapshot snapshot = await _packageTrust.AcquireAsync(
+            packageDownload.Path, allowUntrusted, cancellationToken, suggestAllowUntrusted: !resolved.IsAliasMatch);
         InspectedWorkloadPackage package = await _packageInspector.InspectAsync(snapshot.Path, cancellationToken);
         ValidateResolvedIdentity(resolved, package.Identity);
         requiredStack?.ValidateManifest(package.Identity.PackageId, package.Metadata);
@@ -137,7 +138,8 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
 
         ResolvedPackage implementationResolved = await _packageSource.ResolveImplementationAsync(package, selection, resolved.Source.Source, cancellationToken);
         using TemporaryWorkloadPackageFile implementationDownload = await _packageSource.DownloadAsync(implementationResolved, progress, cancellationToken);
-        using WorkloadPackageSnapshot implementationSnapshot = await _packageTrust.AcquireAsync(implementationDownload.Path, allowUntrusted, cancellationToken);
+        using WorkloadPackageSnapshot implementationSnapshot = await _packageTrust.AcquireAsync(
+            implementationDownload.Path, allowUntrusted, cancellationToken, suggestAllowUntrusted: !resolved.IsAliasMatch);
         InspectedWorkloadPackage implementation = await _packageInspector.InspectAsync(implementationSnapshot.Path, cancellationToken);
 
         ValidateResolvedIdentity(implementationResolved, implementation.Identity);
