@@ -6,6 +6,8 @@ using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Common;
 using Colors.Net;
 using Microsoft.Azure.WebJobs.Extensions.Http;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using static Azure.Functions.Cli.Common.OutputTheme;
 
 namespace Azure.Functions.Cli.Helpers
@@ -291,12 +293,16 @@ namespace Azure.Functions.Cli.Helpers
             return csProjFiles.Count + fsProjFiles.Count == 1;
         }
 
-        public static async Task BuildAndChangeDirectory(string outputPath, string cliParams)
+        public static async Task BuildAndChangeDirectory(string outputPath, string cliParams, bool honorProjectOutputPath = false)
         {
             if (CanDotnetBuild())
             {
-                await BuildDotnetProject(outputPath, cliParams);
-                Environment.CurrentDirectory = Path.Combine(Environment.CurrentDirectory, outputPath);
+                string projectOutputPath = honorProjectOutputPath
+                    ? await GetRedirectedOutputDirectoryAsync(Environment.CurrentDirectory)
+                    : null;
+
+                await BuildDotnetProject(projectOutputPath is null ? outputPath : null, cliParams);
+                Environment.CurrentDirectory = projectOutputPath ?? Path.Combine(Environment.CurrentDirectory, outputPath);
             }
             else if (StaticSettings.IsDebug)
             {
@@ -304,14 +310,66 @@ namespace Azure.Functions.Cli.Helpers
             }
         }
 
-        public static async Task<bool> BuildDotnetProject(string outputPath, string dotnetCliParams, bool showOutput = true)
+        /// <summary>
+        /// Gets the directory MSBuild builds the project into when the project redirects its build output,
+        /// e.g. with UseArtifactsOutput or an OutputPath defined in Directory.Build.props.
+        /// </summary>
+        /// <param name="projectDirectory">Directory containing the project file.</param>
+        /// <returns>The output directory, or null when the project builds into its own bin folder.</returns>
+        internal static async Task<string> GetRedirectedOutputDirectoryAsync(string projectDirectory)
         {
-            if (FileSystemHelpers.DirectoryExists(outputPath))
+            var exe = new Executable(
+                "dotnet",
+                "msbuild -nologo -v:q -restore:false -getProperty:UseArtifactsOutput -getProperty:TargetFrameworks -getProperty:MSBuildProjectDirectory -getProperty:TargetDir",
+                workingDirectory: projectDirectory,
+                environmentVariables: new Dictionary<string, string> { ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1" });
+
+            var stdOut = new StringBuilder();
+            if (await exe.RunAsync(s => stdOut.Append(s)) != 0)
             {
-                FileSystemHelpers.DeleteDirectorySafe(outputPath);
+                return null;
             }
 
-            var exe = new Executable("dotnet", $"build --output {outputPath} {dotnetCliParams}");
+            JToken properties;
+            try
+            {
+                properties = JObject.Parse(stdOut.ToString())["Properties"];
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+
+            string targetDir = properties?.Value<string>("TargetDir");
+
+            // TargetDir is only final per target framework, so multi-targeted projects keep the explicit output path.
+            if (string.IsNullOrEmpty(targetDir) || !string.IsNullOrEmpty(properties.Value<string>("TargetFrameworks")))
+            {
+                return null;
+            }
+
+            // Compare against MSBuild's view of the project directory: it resolves symlinks, projectDirectory may not.
+            string defaultOutputRoot = Path.Combine(properties.Value<string>("MSBuildProjectDirectory") ?? projectDirectory, "bin") + Path.DirectorySeparatorChar;
+            bool isRedirected = string.Equals(properties.Value<string>("UseArtifactsOutput"), "true", StringComparison.OrdinalIgnoreCase)
+                || !Path.GetFullPath(targetDir).StartsWith(defaultOutputRoot, StringComparison.OrdinalIgnoreCase);
+
+            return isRedirected ? targetDir : null;
+        }
+
+        public static async Task<bool> BuildDotnetProject(string outputPath, string dotnetCliParams, bool showOutput = true)
+        {
+            string outputArgument = string.Empty;
+            if (outputPath is not null)
+            {
+                if (FileSystemHelpers.DirectoryExists(outputPath))
+                {
+                    FileSystemHelpers.DeleteDirectorySafe(outputPath);
+                }
+
+                outputArgument = $"--output {outputPath} ";
+            }
+
+            var exe = new Executable("dotnet", $"build {outputArgument}{dotnetCliParams}");
             var exitCode = showOutput
                 ? await exe.RunAsync(o => ColoredConsole.WriteLine(o), e => ColoredConsole.Error.WriteLine(e))
                 : await exe.RunAsync();
