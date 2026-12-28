@@ -45,6 +45,7 @@ namespace Azure.Functions.Cli.Actions.HostActions
         private readonly IProcessManager _processManager;
         private readonly KeyVaultReferencesManager _keyVaultReferencesManager;
         private IConfigurationRoot _hostJsonConfig;
+        private string _dotnetProjectDirectory;
 
         public StartHostAction(ISecretsManager secretsManager, IProcessManager processManager)
         {
@@ -203,7 +204,8 @@ namespace Azure.Functions.Cli.Actions.HostActions
             if (GlobalCoreToolsSettings.CurrentWorkerRuntime == WorkerRuntime.Dotnet ||
                 GlobalCoreToolsSettings.CurrentWorkerRuntime == WorkerRuntime.DotnetIsolated)
             {
-                UserSecretsId = ProjectHelpers.GetUserSecretsId(hostOptions.ScriptPath, loggingFilterHelper, new LoggerFilterOptions());
+                // A redirected build output is not below the project directory, so the project file can't be found from the script path.
+                UserSecretsId = ProjectHelpers.GetUserSecretsId(_dotnetProjectDirectory ?? hostOptions.ScriptPath, loggingFilterHelper, new LoggerFilterOptions());
             }
 
             IDictionary<string, string> settings = await GetConfigurationSettings(hostOptions.ScriptPath, baseAddress);
@@ -799,7 +801,11 @@ namespace Azure.Functions.Cli.Actions.HostActions
                         "Use 'dotnet run' instead, which builds the project and starts the Functions host from the correct output directory."));
                 }
 
-                await DotnetHelpers.BuildAndChangeDirectory(Path.Combine("bin", "output"), string.Empty);
+                _dotnetProjectDirectory = Environment.CurrentDirectory;
+
+                // In-proc apps keep bin/output: their child host starts in the output directory and finds the project file, and with it the user secrets, by walking up from there.
+                bool honorProjectOutputPath = WorkerRuntimeLanguageHelper.IsDotnetIsolated(GlobalCoreToolsSettings.CurrentWorkerRuntime);
+                await DotnetHelpers.BuildAndChangeDirectory(Path.Combine("bin", "output"), string.Empty, honorProjectOutputPath);
             }
             else if (GlobalCoreToolsSettings.CurrentWorkerRuntime == WorkerRuntime.Powershell && !CommandChecker.CommandExists("dotnet"))
             {

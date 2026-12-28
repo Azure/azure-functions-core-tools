@@ -310,6 +310,54 @@ namespace Azure.Functions.Cli.UnitTests.HelperTests
             Assert.False(File.Exists(readyFile));
         }
 
+        [Theory]
+        [InlineData("", null)]
+        [InlineData("<UseArtifactsOutput>true</UseArtifactsOutput>", "artifacts/bin/App/debug")]
+        [InlineData("<OutputPath>$(MSBuildThisFileDirectory)out/</OutputPath>", "out/net8.0")]
+        [InlineData("<OutputPath>bin/custom/</OutputPath>", null)]
+        [InlineData("<OutputPath>BIN/custom/</OutputPath>", "App/BIN/custom/net8.0", true)]
+        [InlineData("<UseArtifactsOutput>true</UseArtifactsOutput><TargetFrameworks>net8.0;net9.0</TargetFrameworks>", null)]
+        public async Task GetRedirectedOutputDirectoryAsync_ReturnsMSBuildOutputDirectory_OnlyWhenRedirected(string buildProps, string expectedRelativePath, bool redirectedOnlyOnCaseSensitiveFileSystem = false)
+        {
+            if (redirectedOnlyOnCaseSensitiveFileSystem && !OperatingSystem.IsLinux())
+            {
+                expectedRelativePath = null;
+            }
+
+            string rootName = $"func-output-tests-{Guid.NewGuid():N}";
+            string root = Path.Combine(Path.GetTempPath(), rootName);
+            string projectDirectory = Path.Combine(root, "App");
+            Directory.CreateDirectory(projectDirectory);
+
+            try
+            {
+                File.WriteAllText(
+                    Path.Combine(root, "Directory.Build.props"),
+                    $"<Project><PropertyGroup>{buildProps}</PropertyGroup></Project>");
+                File.WriteAllText(
+                    Path.Combine(projectDirectory, "App.csproj"),
+                    "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>");
+
+                string result = await DotnetHelpers.GetRedirectedOutputDirectoryAsync(projectDirectory);
+
+                if (expectedRelativePath is null)
+                {
+                    Assert.Null(result);
+                }
+                else
+                {
+                    // The temp directory can sit behind a symlink (macOS), so only the part below it is compared.
+                    Assert.EndsWith(
+                        Path.Combine(rootName, expectedRelativePath.Replace('/', Path.DirectorySeparatorChar)),
+                        Path.GetFullPath(result).TrimEnd(Path.DirectorySeparatorChar));
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+
         private string EnableCustomHive(WorkerRuntime workerRuntime)
         {
             Environment.SetEnvironmentVariable(DotnetHelpers.CustomHiveFlag, "1");
