@@ -558,7 +558,14 @@ internal sealed class NewCreateCommand : TemplateCommand
     private async Task<string?> ResolveNameAsync(
         FuncTemplateInfo template, string? name, bool canPrompt, CancellationToken cancellationToken)
     {
+        FuncTemplateNameValidation? validation = template.HostData.FunctionNameValidation;
         name = name?.Trim();
+        if (name is not null && validation is not null && (name.Length == 0 || !validation.IsValid(name)))
+        {
+            WriteError(DescribeInvalidName(name, validation));
+            return null;
+        }
+
         if (!string.IsNullOrEmpty(name))
         {
             return name;
@@ -574,14 +581,23 @@ internal sealed class NewCreateCommand : TemplateCommand
         while (true)
         {
             name = (await _interaction.PromptForInputAsync("Function name", defaultName, cancellationToken)).Trim();
-            if (name.Length > 0)
+            if (name.Length == 0)
+            {
+                _interaction.WriteWarning("The function name cannot be blank.");
+            }
+            else if (validation is not null && !validation.IsValid(name))
+            {
+                _interaction.WriteWarning(DescribeInvalidName(name, validation));
+            }
+            else
             {
                 return name;
             }
-
-            _interaction.WriteWarning("The function name cannot be blank.");
         }
     }
+
+    private static string DescribeInvalidName(string name, FuncTemplateNameValidation validation)
+        => $"'{name}' is not a valid function name. {validation.Guidance}";
 
     private int RejectUnrecognizedTokens(IReadOnlyList<string> tokens, FuncTemplateInfo? template = null)
     {

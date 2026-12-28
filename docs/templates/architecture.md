@@ -447,7 +447,10 @@ Creation proceeds as follows:
    A listed template can still be refused by its constraints.
 4. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens (an unrecognized option lists
    the selected template's options), and require a nonblank
-   function name. Blank interactive input is prompted again. An explicitly empty choice value passes to the
+   function name. Item templates can also declare `functionNameValidation` in `func.host.json` with a
+   `pattern` and user-facing `guidance`. The CLI matches the entire trimmed name using a non-backtracking .NET
+   regular expression. An invalid explicit name exits 1 before preflight; blank or invalid prompt input is prompted again.
+   An explicitly empty choice value passes to the
    Template Engine unchanged, clearing the choice; when preflight rejects a choice value, the error lists the template's
    valid values.
 5. Run native template dry-run preflight before creation. Planned output outside the project folder or under `.func/`

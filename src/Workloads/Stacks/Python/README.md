@@ -29,6 +29,11 @@ cd MyApp
 azfunc new httptrigger --name hello
 ```
 
+Python function names use 2-128 ASCII letters, digits, or underscores. Start
+with a letter and end with a letter or digit. With an updated CLI and Python
+workload, an invalid `--name` fails without creating files; an invalid name
+entered at the interactive prompt is rejected and the prompt asks again.
+
 Add `-?` to any `azfunc new` command to see its options, for example
 `azfunc new app --language python -?`.
 

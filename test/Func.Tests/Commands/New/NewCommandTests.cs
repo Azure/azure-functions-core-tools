@@ -917,6 +917,54 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("--name", "my-func", false)]
+    [InlineData("-n", "1bad name", true)]
+    public async Task PythonInvalidExplicitName_FailsWithoutWriting(string option, string name, bool defaultFileExists)
+    {
+        await InstallPythonTemplatesAsync();
+        string fallback = Path.Combine(_project, "functions", "function_http_trigger.py");
+        if (defaultFileExists)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(fallback)!);
+            File.WriteAllText(fallback, "existing");
+        }
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "httptrigger", option, name, "--non-interactive");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().ContainSingle().Which.Should().StartWith(
+            $"ERROR: '{name}' is not a valid function name. Use 2-128 ASCII letters");
+        if (defaultFileExists)
+        {
+            Directory.EnumerateFiles(Path.GetDirectoryName(fallback)!).Should().Equal(fallback);
+            File.ReadAllText(fallback).Should().Be("existing");
+        }
+        else
+        {
+            AssertOnlyProjectConfig();
+        }
+    }
+
+    [Fact]
+    public async Task PythonInvalidPromptedName_RepromptsAndCreatesFunctionWithValidName()
+    {
+        await InstallPythonTemplatesAsync();
+        ScriptedInteractionService interaction = new(inputs: ["bad-name", "My_Func"]);
+
+        int exitCode = await RunTemplateAsync(CreateCommand(interaction), "httptrigger");
+
+        exitCode.Should().Be(0, interaction.AllOutput);
+        interaction.Lines.Should().ContainInOrder(
+            "INPUT: Function name (default: http_trigger)",
+            "WARNING: 'bad-name' is not a valid function name. Use 2-128 ASCII letters, digits, or underscores. Start with a letter and end with a letter or digit.",
+            "INPUT: Function name (default: http_trigger)");
+        string functions = Path.Combine(_project, "functions");
+        string output = Path.Combine(functions, "function_My_Func.py");
+        Directory.EnumerateFiles(functions).Should().Equal(output);
+        File.ReadAllText(output).Should().ContainAll("name=\"My_Func\"", "route=\"My_Func\"");
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("  ")]
@@ -1626,6 +1674,14 @@ public sealed class NewCommandTests : IDisposable
         {
             await TemplateFixtures.InstallAsync(TemplateFixtures.WriteBasicPackage(_root), settingsLocation);
         }
+    }
+
+    private async Task InstallPythonTemplatesAsync()
+    {
+        await TemplateFixtures.InstallAsync(
+            Path.Combine(AppContext.BaseDirectory, "test-templates", "python"),
+            Path.Combine(_home, "templates"));
+        ResolveProject("Python", CreateStack("python", "Python"));
     }
 
     private void WriteHiddenTemplate()
