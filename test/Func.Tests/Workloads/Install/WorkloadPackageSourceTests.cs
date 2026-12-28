@@ -340,7 +340,7 @@ public sealed class WorkloadPackageSourceTests : IDisposable
     }
 
     private WorkloadPackageSource NewSource(bool includePrerelease = false)
-        => new(_catalog, _packageInspector, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }), new BundleVersionChannelPolicy());
+        => new(_catalog, _packageInspector, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }));
 
     private void StubChannelResolution(string packageId, string? source, ResolvedPackage result)
         => _catalog.ResolveLatestVersionOnChannelAsync(

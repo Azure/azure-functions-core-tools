@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
 using NuGet.Versioning;
@@ -8,15 +9,13 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Workloads.Install;
 
 internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadPackageInspector packageInspector,
-    IOptions<WorkloadCatalogOptions> catalogOptions, IWorkloadVersionChannelPolicy channelPolicy) : IWorkloadPackageSource
+    IOptions<WorkloadCatalogOptions> catalogOptions) : IWorkloadPackageSource
 {
     private readonly IWorkloadCatalog _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
     private readonly IWorkloadPackageInspector _packageInspector =
         packageInspector ?? throw new ArgumentNullException(nameof(packageInspector));
     private readonly WorkloadCatalogOptions _catalogOptions =
         catalogOptions?.Value ?? throw new ArgumentNullException(nameof(catalogOptions));
-    private readonly IWorkloadVersionChannelPolicy _channelPolicy =
-        channelPolicy ?? throw new ArgumentNullException(nameof(channelPolicy));
 
     public async Task<ResolvedPackage> ResolveAsync(string packageId, NuGetVersion? version, string? source,
         bool? includePrerelease, bool exact, CancellationToken cancellationToken = default)
@@ -27,7 +26,7 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
         if (!exact && await FindAliasAsync(packageId, version, source, effectiveIncludePrerelease, cancellationToken) is { } alias)
         {
             // Alias search reports the highest version, which may sit on another channel.
-            if (version is not null || _channelPolicy.GetChannelFilter(alias.PackageId, currentVersion: null, effectiveIncludePrerelease) is null)
+            if (version is not null || BundleHelpers.GetWorkloadChannelFilter(alias.PackageId, currentVersion: null, effectiveIncludePrerelease) is null)
             {
                 return alias;
             }
@@ -63,7 +62,7 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
     private Task<ResolvedPackage?> ResolveLatestCoreAsync(string packageId, bool includePrerelease, NuGetVersion? currentVersion,
         bool allowMajor, string? source, CancellationToken cancellationToken)
     {
-        if (_channelPolicy.GetChannelFilter(packageId, currentVersion, includePrerelease) is not { } matchesChannel)
+        if (BundleHelpers.GetWorkloadChannelFilter(packageId, currentVersion, includePrerelease) is not { } matchesChannel)
         {
             return _catalog.ResolveLatestVersionAsync(packageId, includePrerelease, currentVersion, allowMajor, source, cancellationToken);
         }

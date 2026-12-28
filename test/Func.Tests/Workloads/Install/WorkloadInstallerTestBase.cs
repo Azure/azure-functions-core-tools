@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Discovery;
@@ -96,7 +95,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
         WorkloadRidPackageSelector selector = new(_runtimeIdentifierProvider);
         WorkloadPackageInspector inspector = new(reader, selector);
         WorkloadPackageSource packageSource =
-            new(_catalog, inspector, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }), new BundleVersionChannelPolicy());
+            new(_catalog, inspector, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }));
         FileWorkloadRegistryLock registryLock = new(_paths);
         WorkloadDeploymentService deploymentService = new(_paths, store ?? _store, reader, registryLock, new WorkloadDirectoryReplacer(_paths, registryLock));
         IWorkloadPackageTrust trust = packageTrust ?? Substitute.For<IWorkloadPackageTrust>();
