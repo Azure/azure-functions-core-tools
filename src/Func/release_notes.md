@@ -1,25 +1,3 @@
-### Azure Functions CLI 5.0.0-rc.3
+### Azure Functions CLI <version>
 
-- **Breaking:** Rename the v5 executable and command from `func` to `azfunc`. The .NET tool package ID stays `Azure.Functions.Cli`, and `.func` project configuration and `FUNC_CLI_*` environment variables are unchanged. (#6317, #6318)
-- **Breaking:** Consolidate project and template commands under `azfunc new`. `azfunc new app` creates, adopts, or repairs a project, and `azfunc new <template>` creates a named project or a function. Template discovery and package management move from `func templates` to `azfunc new` subcommands, and `azfunc new list` shows project and function templates in one table. `azfunc init`, including `--force`, is removed and now points to `azfunc new app`. (#6300, #6273)
-- Bare `azfunc new` shows the command help, installed template examples, and next steps instead of failing. (#6344)
-- When a template of the wrong type is used, explain the mismatch and suggest the right command. (#6285, #6287)
-- After `azfunc new` creates a function, it prints only the success summary instead of misleading relative file paths. File conflict messages show paths relative to the current directory. (#6348)
-- `azfunc new search` uses the Azure Functions CDN index by default. A custom index set with `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` that contains a malformed package, template, or parameter is now rejected. (#6354, #6286)
-- **Breaking:** `azfunc new install` requires template packages to have a valid author signature from an approved publisher. Unsigned packages and packages from unapproved publishers are rejected. Existing installations are not reverified. (#6355)
-- Add `azfunc workload uninstall --all` to remove every installed workload version. Use `--yes` to skip the confirmation prompt. (#6306)
-- `azfunc workload install --version` checks that the requested version is available before suggesting that you uninstall a newer one. (#6228)
-- When several packages declare the same workload alias or stack ID, prefer first-party `Azure.Functions.Cli.Workloads.*` packages. (#6327)
-- `azfunc workload search` no longer lists non-workload packages from feeds without package-type filtering, such as Azure Artifacts. (#6343)
-- Fix `azfunc workload install` and `azfunc workload update` switching the extension bundles workload to a preview bundle when prerelease versions are allowed (the default on prerelease and nightly CLI builds). A bare install now picks the stable bundle, and an update stays on the installed bundle's channel. Pass `--version` to install a preview or experimental bundle. (#6231)
-- Fix `azfunc workload install --force` failing on Windows with "Access to the path ... is denied" and leaving a partially deleted workload registered. Reinstalling or updating a workload now replaces it safely and restores the previous install if the replacement fails or is interrupted. Concurrent workload changes from separate CLI processes now wait for each other. Stop `azfunc start` before reinstalling or updating a workload it uses. (#5856)
-- **Compatibility:** Check workload contract versions. Installation rejects packages whose contract version is outside the range supported by the CLI's Abstractions version, and loading rejects workloads built against a newer Abstractions version than the CLI includes. (#6328, #6332, #6349, #6350)
-- `azfunc run` stops the managed Azurite it started on every Ctrl+C, including during startup, in Python apps, and when the CLI is closed or killed on Windows. SIGTERM now stops plain and JSON runs gracefully too. (#6278)
-- On Windows, `azfunc run` starts the host through a short directory junction when the host path is 260 characters or longer, instead of failing with a "file not found" error. (#6315)
-- `azfunc run` stores file-based host secrets in a separate folder for each app under the CLI home instead of a shared temporary folder. Requires Host workload 4.1055.100-rc.3. Existing keys are not migrated. (#6341)
-- With `--format=json`, `azfunc run` and `azfunc start` now exit with code 1 on invalid arguments, writing diagnostics to stderr and nothing to stdout. (#6346)
-- Remove credentials, query strings, and fragments from URLs in CLI error output and diagnostics. (#6322)
-- Disable the CLI telemetry exporter. (#6307)
-- Publish the CLI with ReadyToRun for faster startup at the cost of a larger download. (#6255)
-- Update dependencies to fix vulnerabilities, including `System.Text.Json` 11.0.1. (#6342)
-- **Compatibility:** This release includes breaking changes to the workload contract. Workloads must be rebuilt against the matching Abstractions 5.0.0-rc.3 package. (#6256, #6346)
+- <entry>
