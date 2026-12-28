@@ -56,6 +56,30 @@ public class StartCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task StartCommand_HttpsPathsAreResolvedBeforeHostStartup()
+    {
+        var root = CreateRootWithContributors();
+
+        await InvokeStartAsync(root, "run", ["--https", "--cert", "localhost.pfx", "--cert-password-file", "password.txt"]);
+
+        var expected = new StartHttpsOptions(Path.GetFullPath("localhost.pfx"), Path.GetFullPath("password.txt"));
+        await _initializationRunner.Received(1).RunAsync(
+            Arg.Is<StartInitializationContext>(context => context.Options.Https == expected),
+            Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("--https", "--https requires --cert")]
+    [InlineData("--cert localhost.pfx", "require --https")]
+    [InlineData("--cert-password-file password.txt", "require --https")]
+    public void StartCommand_RejectsIncompleteHttpsOptions(string options, string message)
+    {
+        var root = CreateRootWithContributors();
+
+        root.Parse($"run {options}").Errors.Should().ContainSingle().Which.Message.Should().Contain(message);
+    }
+
+    [Fact]
     public void StartCommand_RegistersContributedStackOptions()
     {
         var cmd = CreateRootWithContributors(new FakeStartHostOptionContributor()).Subcommands.OfType<StartCommand>().Single();

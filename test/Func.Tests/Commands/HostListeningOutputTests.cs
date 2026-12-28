@@ -20,7 +20,9 @@ public sealed class HostListeningOutputTests
     [InlineData(false, "localhost")]
     [InlineData(true, "127.0.0.2")]
     [InlineData(false, "127.0.0.2")]
-    public async Task BoundAddress_ReachesJsonPlainAndDashboardState(bool readyBeforeBinding, string address)
+    [InlineData(false, "127.0.0.2", true)]
+    [InlineData(true, "[::1]", true)]
+    public async Task BoundAddress_ReachesJsonPlainAndDashboardState(bool readyBeforeBinding, string address, bool https = false)
     {
         var parser = new LineHostProcessOutputParser();
         var state = new DashboardState();
@@ -37,7 +39,7 @@ public sealed class HostListeningOutputTests
         const string ready = """
             {"source":"azure-functions-cli-host","schema_version":1,"message":"Host ready","attributes":{"host.state":"ready"}}
             """;
-        string listenUri = $"http://{address}:49152/";
+        string listenUri = $"{(https ? "https" : "http")}://{address}:49152/";
         string listening = $$$"""
             {"source":"azure-functions-cli-host","schema_version":1,"category":"Host.Process","level":"information","event_id":{"id":1001,"name":"HostListening"},"message":"Listening on {{{listenUri}}}","attributes":{"host.listen_uri":"{{{listenUri}}}"}}
             """;

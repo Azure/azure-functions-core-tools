@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using System.CommandLine.Invocation;
+using System.CommandLine.Parsing;
 using System.Globalization;
 using Azure.Functions.Cli.Commands.Start;
 using Azure.Functions.Cli.Commands.Start.Azurite;
@@ -43,6 +44,21 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
     public Option<string?> AddressOption { get; } = new("--address")
     {
         Description = "The local IP address to bind to (default: 127.0.0.1)"
+    };
+
+    public Option<bool> HttpsOption { get; } = new("--https")
+    {
+        Description = "Serve HTTPS instead of HTTP; requires --cert"
+    };
+
+    public Option<string?> CertificateOption { get; } = new("--cert")
+    {
+        Description = "Path to a PFX certificate with a private key"
+    };
+
+    public Option<string?> CertificatePasswordFileOption { get; } = new("--cert-password-file")
+    {
+        Description = "Path to a text file containing the PFX password"
     };
 
     public Option<bool> CorsCredentialsOption { get; } = new("--cors-credentials")
@@ -179,6 +195,9 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         AddPathArgument();
         Options.Add(PortOption);
         Options.Add(AddressOption);
+        Options.Add(HttpsOption);
+        Options.Add(CertificateOption);
+        Options.Add(CertificatePasswordFileOption);
         Options.Add(CorsOption);
         Options.Add(CorsCredentialsOption);
         Options.Add(FunctionsOption);
@@ -194,6 +213,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         Options.Add(DemoFunctionsOption);
         Options.Add(NoAzuriteOption);
         Options.Add(PauseOnErrorOption);
+        Validators.Add(ValidateHttpsOptions);
     }
 
     internal void BindStackOptions(IEnumerable<IStartHostOptionContributor> contributors)
@@ -232,6 +252,11 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
         HostStartupOptions hostStartupOptions = GetHostStartupOptions(workingDirectory.Info);
         StartCommandOptions options = CreateStartOptions(parseResult, workingDirectory, mode, hostStartupOptions);
+        if (options.DemoMode && options.Https is not null)
+        {
+            throw new GracefulException("--https cannot be used in demo mode.", isUserError: true);
+        }
+
         DashboardLogFileSink? eventSink = CreateLogFileSink(options.LogFilePath);
         int? hostExitCode = null;
         try
@@ -487,7 +512,58 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             ParseAutoExit(Environment.GetEnvironmentVariable("FUNC_DEMO_AUTOEXIT")),
             parseResult.GetValue(NoAzuriteOption),
             BuildStackHostConfigurations(parseResult),
-            parseResult.GetValue(AddressOption) ?? hostStartupOptions.Address);
+            parseResult.GetValue(AddressOption) ?? hostStartupOptions.Address,
+            CreateHttpsOptions(parseResult));
+
+    private void ValidateHttpsOptions(CommandResult result)
+    {
+        string? certificate = result.GetValue(CertificateOption);
+        string? passwordFile = result.GetValue(CertificatePasswordFileOption);
+        if (result.GetValue(HttpsOption))
+        {
+            if (string.IsNullOrWhiteSpace(certificate))
+            {
+                result.AddError("--https requires --cert <pfx>.");
+            }
+            else if (passwordFile is not null && string.IsNullOrWhiteSpace(passwordFile))
+            {
+                result.AddError("--cert-password-file requires a non-empty path.");
+            }
+        }
+        else if (certificate is not null || passwordFile is not null)
+        {
+            result.AddError("--cert and --cert-password-file require --https.");
+        }
+    }
+
+    private StartHttpsOptions? CreateHttpsOptions(ParseResult parseResult)
+    {
+        if (parseResult.GetValue(CertificateOption) is not { } certificate)
+        {
+            return null;
+        }
+
+        string certificatePath = ResolveCertificatePath(certificate, CertificateOption.Name);
+        string? passwordFilePath = parseResult.GetValue(CertificatePasswordFileOption);
+        if (passwordFilePath is not null)
+        {
+            passwordFilePath = ResolveCertificatePath(passwordFilePath, CertificatePasswordFileOption.Name);
+        }
+
+        return new StartHttpsOptions(certificatePath, passwordFilePath);
+    }
+
+    private static string ResolveCertificatePath(string path, string option)
+    {
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            throw new GracefulException($"{option} must specify a valid file path.", ex, isUserError: true);
+        }
+    }
 
     private IReadOnlyDictionary<IProjectStack, StartHostConfiguration> BuildStackHostConfigurations(ParseResult parseResult)
     {

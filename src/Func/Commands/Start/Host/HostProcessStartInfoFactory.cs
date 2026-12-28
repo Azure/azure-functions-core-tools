@@ -4,12 +4,13 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Commands.Start.Host;
 
-internal sealed class HostProcessStartInfoFactory
+internal sealed class HostProcessStartInfoFactory(IFileSystem fileSystem)
 {
     public const int DefaultPort = 7071;
     public const string ExecutableBaseName = "Azure.Functions.Cli.Workloads.Host";
@@ -18,13 +19,16 @@ internal sealed class HostProcessStartInfoFactory
     public const string WebsiteHostnameEnvironmentVariable = "WEBSITE_HOSTNAME";
     public const string AspNetCoreSuppressStatusMessagesEnvironmentVariable = "ASPNETCORE_SUPPRESSSTATUSMESSAGES";
     public const string HostingLifetimeLogLevelEnvironmentVariable = "Logging__LogLevel__Microsoft.Hosting.Lifetime";
+    internal const string HttpsCapabilityFileName = "host-https-v1.txt";
+
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public HostProcessLaunchInfo Create(HostProcessStartContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
         string executablePath = ResolveExecutablePath(context.HostWorkload.ContentRoot);
-        if (!File.Exists(executablePath))
+        if (!_fileSystem.FileExists(executablePath))
         {
             throw new GracefulException(
                 $"Host workload executable was not found at '{executablePath}'. Run '{Constants.CliName} workload install host --force' to repair the install.",
@@ -33,16 +37,26 @@ internal sealed class HostProcessStartInfoFactory
 
         int port = ResolvePort(context.Options.Port);
         IPAddress address = ResolveAddress(context.Options.Address);
+        var endpoint = new IPEndPoint(address, port);
+        StartHttpsOptions? https = context.Options.Https;
+        if (https is not null && !_fileSystem.FileExists(Path.Combine(context.HostWorkload.ContentRoot, HttpsCapabilityFileName)))
+        {
+            throw new GracefulException(
+                $"Host workload {context.HostWorkload.PackageVersion} does not support --https. "
+                + $"Install a newer host with '{Constants.CliName} workload update host' or select a compatible version.",
+                isUserError: true);
+        }
+
+        string scheme = https is null ? Uri.UriSchemeHttp : Uri.UriSchemeHttps;
         string listenUriText = string.Create(
             CultureInfo.InvariantCulture,
-            $"http://{new IPEndPoint(address, port)}");
+            $"{scheme}://{endpoint}");
         var listenUri = new Uri(listenUriText);
         bool useLocalhost = address.Equals(IPAddress.Loopback) || address.Equals(IPAddress.IPv6Loopback)
             || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any);
-        var localBaseUri = new UriBuilder(listenUri)
-        {
-            Host = useLocalhost ? "localhost" : address.ToString(),
-        };
+        Uri localBaseUri = https is null
+            ? new UriBuilder(listenUri) { Host = useLocalhost ? "localhost" : address.ToString() }.Uri
+            : listenUri;
 
         var startInfo = new ProcessStartInfo
         {
@@ -60,8 +74,23 @@ internal sealed class HostProcessStartInfoFactory
             startInfo.ArgumentList.Add("--enable-auth");
         }
 
-        startInfo.ArgumentList.Add("--urls");
-        startInfo.ArgumentList.Add(listenUriText);
+        if (https is null)
+        {
+            startInfo.ArgumentList.Add("--urls");
+            startInfo.ArgumentList.Add(listenUriText);
+        }
+        else
+        {
+            startInfo.ArgumentList.Add("--https-endpoint");
+            startInfo.ArgumentList.Add(endpoint.ToString());
+            startInfo.ArgumentList.Add("--https-cert");
+            startInfo.ArgumentList.Add(https.CertificatePath);
+            if (https.PasswordFilePath is { } passwordFile)
+            {
+                startInfo.ArgumentList.Add("--https-password-file");
+                startInfo.ArgumentList.Add(passwordFile);
+            }
+        }
 
         foreach (KeyValuePair<string, string> pair in context.HostRunContext.EnvironmentVariables)
         {
@@ -81,13 +110,13 @@ internal sealed class HostProcessStartInfoFactory
         }
         else
         {
-            startInfo.Environment[WebsiteHostnameEnvironmentVariable] = localBaseUri.Uri.Authority;
+            startInfo.Environment[WebsiteHostnameEnvironmentVariable] = localBaseUri.Authority;
         }
         startInfo.Environment.TryAdd(AspNetCoreSuppressStatusMessagesEnvironmentVariable, "true");
         startInfo.Environment[HostingLifetimeLogLevelEnvironmentVariable] = "None";
 
         return new HostProcessLaunchInfo(startInfo, port, listenUri,
-            localBaseUri.Uri, context.HostWorkload.PackageVersion);
+            localBaseUri, context.HostWorkload.PackageVersion);
     }
 
     internal static string ResolveExecutablePath(string contentRoot)

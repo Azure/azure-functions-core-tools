@@ -31,6 +31,7 @@
 
   <ItemGroup>
     <None Include="workers\workers.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="host-https-v1.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Import Project="$(MSBuildThisFileDirectory)Build.Inner.targets" />

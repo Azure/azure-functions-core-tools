@@ -30,7 +30,8 @@ internal sealed record StartCommandOptions(
     bool DemoAutoExit,
     bool NoAzurite = false,
     IReadOnlyDictionary<IProjectStack, StartHostConfiguration>? StackHostConfigurations = null,
-    string? Address = null)
+    string? Address = null,
+    StartHttpsOptions? Https = null)
 {
     /// <summary>
     /// Host run adjustments keyed by the owning installed stack.
