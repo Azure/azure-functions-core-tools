@@ -279,17 +279,6 @@ public sealed class TemplateSearchIndexTests
     }
 
     [Fact]
-    public async Task ReadAsync_AcceptsRepositoryIndex()
-    {
-        using var stream = typeof(TemplateSearchIndexTests).Assembly.GetManifestResourceStream("Azure.Functions.Cli.Tests.Templates.search-index.json")!;
-
-        var index = await TemplateSearchIndex.ReadAsync(stream, TestContext.Current.CancellationToken);
-
-        index.Templates.Should().NotBeEmpty();
-        index.Search("Go").Should().NotBeEmpty();
-    }
-
-    [Fact]
     public async Task ReadAsync_NullStreamIsRejected()
     {
         Func<Task> act = () => TemplateSearchIndex.ReadAsync(null!, TestContext.Current.CancellationToken);

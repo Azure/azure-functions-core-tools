@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
+using Azure.Functions.Cli.Common;
 using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Profiles;
@@ -223,7 +224,7 @@ internal sealed class ProfileDocumentParser
         {
             throw new ProfileConfigurationException(
                 $"Profile document '{displayName}' uses unsupported schema '{schema}'. "
-                + $"Supported schema is '{supportedSchema}'. Run 'func upgrade'.");
+                + $"Supported schema is '{supportedSchema}'. Run '{Constants.CliName} update'.");
         }
     }
 

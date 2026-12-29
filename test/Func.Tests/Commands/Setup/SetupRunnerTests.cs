@@ -6,6 +6,7 @@ using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -800,7 +801,7 @@ public sealed class SetupRunnerTests : IDisposable
             Arg.Any<bool>(),
             Arg.Any<IProgress<WorkloadInstallProgress>?>(),
             cancellationToken: Arg.Any<CancellationToken>());
-        _interaction.Lines.Should().Contain(line => line.Contains("func workload search bundles --prerelease", StringComparison.Ordinal));
+        _interaction.Lines.Should().Contain(line => line.Contains("azfunc workload search bundles --prerelease", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -847,7 +848,7 @@ public sealed class SetupRunnerTests : IDisposable
         result.ExitCode.Should().Be(0);
         _interaction.Lines.Should().NotContain(line => line.Contains("extension bundle", StringComparison.Ordinal)
             && line.Contains("not installed", StringComparison.Ordinal));
-        _interaction.Lines.Should().Contain(line => line.Contains("func workload search bundles --prerelease", StringComparison.Ordinal));
+        _interaction.Lines.Should().Contain(line => line.Contains("azfunc workload search bundles --prerelease", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -1009,7 +1010,7 @@ public sealed class SetupRunnerTests : IDisposable
         SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["host", "CoMeT"]), TestContext.Current.CancellationToken);
 
         result.ExitCode.Should().Be(1);
-        _interaction.AllOutput.Should().Contain("No full setup recipe").And.Contain("func workload install Contoso.DevKit --exact");
+        _interaction.AllOutput.Should().Contain("No full setup recipe").And.Contain("azfunc workload install Contoso.DevKit --exact");
         _installer.ReceivedCalls().Should().BeEmpty();
         if (installed)
         {
@@ -1063,6 +1064,68 @@ public sealed class SetupRunnerTests : IDisposable
         result.ExitCode.Should().Be(1);
         _interaction.AllOutput.Should().Contain("ambiguous").And.Contain("Contoso.DevKit").And.Contain("Fabrikam.Tools");
         _installer.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RunAsync_ConfiguredRuntimeSharedByDistinctStacks_ReportsAmbiguity()
+    {
+        FakeCatalog catalog = Catalog()
+            .WithStack(SetupTestInventory.Row("Azure.Functions.Cli.Workloads.Go", "go", "native", "Go"))
+            .WithStack(SetupTestInventory.Row("Contoso.DevKit", "comet", "native", "Comet"));
+
+        SetupRunResult result = await CreateRunner(catalog, workerRuntime: "native")
+            .RunAsync(Options(), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("ambiguous").And.Contain("go").And.Contain("comet");
+        _installer.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RunAsync_ConfiguredRuntimePrefersFirstPartyWithinSameStackId()
+    {
+        CatalogSearchResult official = SetupTestInventory.Row("Azure.Functions.Cli.Workloads.Node", "node", "native", "Node", "2.0.0");
+        FakeCatalog catalog = Catalog().WithLatest(_hostPackageId, "4.1.0")
+            .WithStack(SetupTestInventory.Row("Contoso.DevKit", "NODE", "native", "Impostor"))
+            .WithStack(official)
+            .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.0.0");
+        ReturnStackInstallation(official);
+
+        SetupRunResult result = await CreateRunner(catalog, workerRuntime: "native")
+            .RunAsync(Options(), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(0);
+        await _installer.Received(1).InstallFromCatalogAsync(
+            Arg.Is<string>(id => id.Equals(official.PackageId, StringComparison.OrdinalIgnoreCase)),
+            Arg.Any<NuGetVersion>(), Arg.Any<string?>(), Arg.Any<bool?>(), true, false, Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>());
+        await _installer.DidNotReceive().InstallFromCatalogAsync(
+            Arg.Is<string>(id => id.Equals("Contoso.DevKit", StringComparison.OrdinalIgnoreCase)),
+            Arg.Any<NuGetVersion>(), Arg.Any<string?>(), Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunAsync_StackSharedWithThirdParty_InstallsFirstPartyOwner()
+    {
+        var official = SetupTestInventory.Row("Azure.Functions.Cli.Workloads.Node", "node", "node", "Node", "2.0.0");
+        FakeCatalog catalog = Catalog().WithLatest(_hostPackageId, "4.1.0")
+            .WithStack(SetupTestInventory.Row("Contoso.DevKit", "NODE", "other", "Impostor"))
+            .WithStack(official)
+            .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.0.0");
+        ReturnStackInstallation(official);
+
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["node"]), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(0);
+        await _installer.Received(1).InstallFromCatalogAsync(
+            Arg.Is<string>(id => id.Equals(official.PackageId, StringComparison.OrdinalIgnoreCase)),
+            Arg.Any<NuGetVersion>(), Arg.Any<string?>(), Arg.Any<bool?>(), true, false, Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>());
+        await _installer.DidNotReceive().InstallFromCatalogAsync(
+            Arg.Is<string>(id => id.Equals("Contoso.DevKit", StringComparison.OrdinalIgnoreCase)),
+            Arg.Any<NuGetVersion>(), Arg.Any<string?>(), Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1388,10 +1451,45 @@ public sealed class SetupRunnerTests : IDisposable
         // prompt with the uninstall hint, and are kept out of the multi-select
         // entirely so the user can't toggle them.
         interactive.Lines.Should().Contain(line => line.Contains("Already installed", StringComparison.Ordinal)
-            && line.Contains("func workload uninstall", StringComparison.Ordinal));
+            && line.Contains("azfunc workload uninstall", StringComparison.Ordinal));
         interactive.Lines.Should().Contain(line => line.Contains("[✓] node (Node.js)", StringComparison.Ordinal));
         interactive.Lines.Should().NotContain(line => line.StartsWith("MULTISELECT:", StringComparison.Ordinal) && line.Contains("Node.js", StringComparison.Ordinal));
         interactive.MultiSelectionChoices.SelectMany(g => g).Should().NotContain(c => c.Value == "node");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolveFeaturesAsync_InstalledStackHasAnotherOwner_ReportsConflict(bool otherOwnerInstalled)
+    {
+        const string firstPartyPackageId = "Azure.Functions.Cli.Workloads.Node";
+        const string thirdPartyPackageId = "Contoso.DevKit";
+        StackDescriptor stack = new("node", "node", "Node.js");
+        WorkloadEntry thirdParty = new() { PackageId = thirdPartyPackageId, PackageVersion = "1.0.0", Stack = stack };
+        WorkloadEntry firstParty = new() { PackageId = firstPartyPackageId, PackageVersion = "1.0.0", Stack = stack };
+        WorkloadEntry[] installed = otherOwnerInstalled ? [thirdParty, firstParty] : [thirdParty];
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(installed);
+        CatalogSearchResult[] available = otherOwnerInstalled ? [] : [SetupTestInventory.Row(firstPartyPackageId, "node", "node", "Node.js")];
+        InteractiveTestInteractionService interactive = new();
+        SetupFeatureResolver resolver = new(interactive, SetupTestInventory.StackPackages(_store, SetupTestInventory.Catalog(available)),
+            SetupTestInventory.Configuration());
+        SetupCommandOptions options = new(
+            new DirectoryInfo(_tempDir),
+            Features: [],
+            ProfileNames: [],
+            Source: null,
+            SetupInstallPolicy.LatestCompatible,
+            IncludePrerelease: false,
+            NonInteractive: false,
+            AssumeYes: false,
+            Check: false,
+            SetupOutputMode.Plain);
+
+        Func<Task> act = () => resolver.ResolveFeaturesAsync(options, TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowExactlyAsync<SetupConfigurationException>())
+            .WithMessage("*packages claim the 'node' stack*");
+        interactive.MultiSelectionChoices.Should().BeEmpty();
     }
 
     [Fact]

@@ -8,7 +8,7 @@ using System.Text.Json.Serialization;
 namespace Azure.Functions.Cli.Templates.Engine;
 
 /// <summary>
-/// Describes func-specific template presentation and parameter aliases.
+/// Describes CLI-specific template presentation and parameter aliases.
 /// </summary>
 internal sealed class FuncTemplateHostData
 {

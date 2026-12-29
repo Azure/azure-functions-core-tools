@@ -13,7 +13,7 @@
 
   <Target Name="RecordCliProductOutput" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveProjectReferences">
     <ItemGroup>
-      <_CliProductAssembly Include="@(_ResolvedProjectReferencePaths)" Condition="'%(_ResolvedProjectReferencePaths.Filename)' == 'func'" />
+      <_CliProductAssembly Include="@(_ResolvedProjectReferencePaths)" Condition="'%(_ResolvedProjectReferencePaths.Filename)' == '$(_CliAssemblyName)'" />
       <AssemblyMetadata Include="CliProductAssemblyPath" Value="%(_CliProductAssembly.FullPath)" />
     </ItemGroup>
     <Error Condition="'@(_CliProductAssembly)' == ''" Text="Could not resolve the CLI build output for end-to-end tests." />

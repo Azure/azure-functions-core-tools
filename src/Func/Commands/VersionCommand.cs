@@ -29,6 +29,8 @@ internal class VersionCommand : FuncCliCommand, IBuiltInCommand
     protected override Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
         => Task.FromResult(WriteShortVersion());
 
+    internal override WorkloadRequirement GetWorkloadRequirement(ParseResult parseResult) => WorkloadRequirement.None;
+
     /// <summary>
     /// Writes the semantic version without build metadata or line wrapping.
     /// </summary>

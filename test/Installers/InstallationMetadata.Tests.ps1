@@ -100,10 +100,10 @@ function Invoke-PowerShellInstaller {
         [Parameter(Mandatory)] [string] $InstallPath,
         [switch] $Force,
         [switch] $FailDownload,
-        [switch] $FailWrapperChmod,
+        [switch] $FailMetadataChmod,
         [switch] $FailRollback,
         [switch] $LockMetadata,
-        [switch] $LockWrapper,
+        [switch] $LockExecutable,
         [switch] $RestrictiveUmask
     )
 
@@ -144,7 +144,7 @@ $arguments = @{
 if ($env:FUNC_INSTALLER_TEST_FORCE -eq 'true') {
     $arguments.Force = $true
 }
-if ($env:FUNC_INSTALLER_TEST_FAIL_WRAPPER_CHMOD -eq 'true' -or
+if ($env:FUNC_INSTALLER_TEST_FAIL_METADATA_CHMOD -eq 'true' -or
     $env:FUNC_INSTALLER_TEST_FAIL_ROLLBACK -eq 'true') {
     function global:chmod {
         if ($env:FUNC_INSTALLER_TEST_FAIL_ROLLBACK -eq 'true') {
@@ -155,15 +155,15 @@ if ($env:FUNC_INSTALLER_TEST_FAIL_WRAPPER_CHMOD -eq 'true' -or
 }
 
 $metadataLock = $null
-$wrapperLock = $null
+$executableLock = $null
 try {
     if ($env:FUNC_INSTALLER_TEST_LOCK_METADATA -eq 'true') {
         $metadataPath = Join-Path $env:FUNC_INSTALLER_TEST_ROOT 'func.installation.json'
         $metadataLock = [System.IO.File]::Open($metadataPath, 'Open', 'Read', 'Read')
     }
-    if ($env:FUNC_INSTALLER_TEST_LOCK_WRAPPER -eq 'true') {
-        $wrapperPath = Join-Path $env:FUNC_INSTALLER_TEST_ROOT 'func5'
-        $wrapperLock = [System.IO.File]::Open($wrapperPath, 'Open', 'Read', 'Read')
+    if ($env:FUNC_INSTALLER_TEST_LOCK_EXECUTABLE -eq 'true') {
+        $executablePath = Join-Path $env:FUNC_INSTALLER_TEST_ROOT 'azfunc.exe'
+        $executableLock = [System.IO.File]::Open($executablePath, 'Open', 'Read', 'Read')
     }
 
     & $env:FUNC_INSTALLER_SCRIPT @arguments
@@ -171,8 +171,8 @@ try {
     if ($metadataLock) {
         $metadataLock.Dispose()
     }
-    if ($wrapperLock) {
-        $wrapperLock.Dispose()
+    if ($executableLock) {
+        $executableLock.Dispose()
     }
     if ($env:FUNC_INSTALLER_TEST_FAIL_ROLLBACK -eq 'true') {
         & /bin/chmod 0755 $env:FUNC_INSTALLER_TEST_ROOT
@@ -185,10 +185,10 @@ try {
         ContentType = $env:FUNC_INSTALLER_TEST_CONTENT_TYPE
         Fail = $env:FUNC_INSTALLER_TEST_FAIL_DOWNLOAD
         FailRollback = $env:FUNC_INSTALLER_TEST_FAIL_ROLLBACK
-        FailWrapperChmod = $env:FUNC_INSTALLER_TEST_FAIL_WRAPPER_CHMOD
+        FailMetadataChmod = $env:FUNC_INSTALLER_TEST_FAIL_METADATA_CHMOD
         Force = $env:FUNC_INSTALLER_TEST_FORCE
         LockMetadata = $env:FUNC_INSTALLER_TEST_LOCK_METADATA
-        LockWrapper = $env:FUNC_INSTALLER_TEST_LOCK_WRAPPER
+        LockExecutable = $env:FUNC_INSTALLER_TEST_LOCK_EXECUTABLE
         Root = $env:FUNC_INSTALLER_TEST_ROOT
         Script = $env:FUNC_INSTALLER_SCRIPT
         Temp = $env:TEMP
@@ -201,10 +201,10 @@ try {
         $env:FUNC_INSTALLER_TEST_CONTENT_TYPE = if ($ArchivePath.EndsWith('.zip')) { 'application/zip' } else { 'application/gzip' }
         $env:FUNC_INSTALLER_TEST_FAIL_DOWNLOAD = $FailDownload.ToString().ToLowerInvariant()
         $env:FUNC_INSTALLER_TEST_FAIL_ROLLBACK = $FailRollback.ToString().ToLowerInvariant()
-        $env:FUNC_INSTALLER_TEST_FAIL_WRAPPER_CHMOD = $FailWrapperChmod.ToString().ToLowerInvariant()
+        $env:FUNC_INSTALLER_TEST_FAIL_METADATA_CHMOD = $FailMetadataChmod.ToString().ToLowerInvariant()
         $env:FUNC_INSTALLER_TEST_FORCE = $Force.ToString().ToLowerInvariant()
         $env:FUNC_INSTALLER_TEST_LOCK_METADATA = $LockMetadata.ToString().ToLowerInvariant()
-        $env:FUNC_INSTALLER_TEST_LOCK_WRAPPER = $LockWrapper.ToString().ToLowerInvariant()
+        $env:FUNC_INSTALLER_TEST_LOCK_EXECUTABLE = $LockExecutable.ToString().ToLowerInvariant()
         $env:FUNC_INSTALLER_TEST_ROOT = $InstallPath
         $env:FUNC_INSTALLER_SCRIPT = Join-Path $repoRoot 'install.ps1'
         $env:TEMP = $installerTempRoot
@@ -223,10 +223,10 @@ try {
         $env:FUNC_INSTALLER_TEST_CONTENT_TYPE = $previousEnvironment.ContentType
         $env:FUNC_INSTALLER_TEST_FAIL_DOWNLOAD = $previousEnvironment.Fail
         $env:FUNC_INSTALLER_TEST_FAIL_ROLLBACK = $previousEnvironment.FailRollback
-        $env:FUNC_INSTALLER_TEST_FAIL_WRAPPER_CHMOD = $previousEnvironment.FailWrapperChmod
+        $env:FUNC_INSTALLER_TEST_FAIL_METADATA_CHMOD = $previousEnvironment.FailMetadataChmod
         $env:FUNC_INSTALLER_TEST_FORCE = $previousEnvironment.Force
         $env:FUNC_INSTALLER_TEST_LOCK_METADATA = $previousEnvironment.LockMetadata
-        $env:FUNC_INSTALLER_TEST_LOCK_WRAPPER = $previousEnvironment.LockWrapper
+        $env:FUNC_INSTALLER_TEST_LOCK_EXECUTABLE = $previousEnvironment.LockExecutable
         $env:FUNC_INSTALLER_TEST_ROOT = $previousEnvironment.Root
         $env:FUNC_INSTALLER_SCRIPT = $previousEnvironment.Script
         $env:TEMP = $previousEnvironment.Temp
@@ -245,7 +245,7 @@ function Invoke-BashInstaller {
         [switch] $FailDownload,
         [switch] $FailMetadataPublish,
         [switch] $FailRollback,
-        [switch] $FailWrapperPublish,
+        [switch] $FailPayloadPublish,
         [switch] $RestrictiveUmask,
         [ValidateSet('Linux', 'Darwin')] [string] $OperatingSystem = 'Linux'
     )
@@ -255,7 +255,7 @@ function Invoke-BashInstaller {
         Fail = $env:FUNC_INSTALLER_TEST_FAIL_DOWNLOAD
         FailMetadataPublish = $env:FUNC_INSTALLER_TEST_FAIL_METADATA_PUBLISH
         FailRollback = $env:FUNC_INSTALLER_TEST_FAIL_ROLLBACK
-        FailWrapperPublish = $env:FUNC_INSTALLER_TEST_FAIL_WRAPPER_PUBLISH
+        FailPayloadPublish = $env:FUNC_INSTALLER_TEST_FAIL_PAYLOAD_PUBLISH
         Home = $env:HOME
         OperatingSystem = $env:FUNC_INSTALLER_TEST_OS
         TmpDir = $env:TMPDIR
@@ -266,7 +266,7 @@ function Invoke-BashInstaller {
         $env:FUNC_INSTALLER_TEST_FAIL_DOWNLOAD = $FailDownload.ToString().ToLowerInvariant()
         $env:FUNC_INSTALLER_TEST_FAIL_METADATA_PUBLISH = $FailMetadataPublish.ToString().ToLowerInvariant()
         $env:FUNC_INSTALLER_TEST_FAIL_ROLLBACK = $FailRollback.ToString().ToLowerInvariant()
-        $env:FUNC_INSTALLER_TEST_FAIL_WRAPPER_PUBLISH = $FailWrapperPublish.ToString().ToLowerInvariant()
+        $env:FUNC_INSTALLER_TEST_FAIL_PAYLOAD_PUBLISH = $FailPayloadPublish.ToString().ToLowerInvariant()
         $env:FUNC_INSTALLER_TEST_OS = $OperatingSystem
         $env:HOME = ConvertTo-BashPath $HomePath
         $env:TMPDIR = ConvertTo-BashPath $installerTempRoot
@@ -297,7 +297,7 @@ function Invoke-BashInstaller {
         $env:FUNC_INSTALLER_TEST_FAIL_DOWNLOAD = $previousEnvironment.Fail
         $env:FUNC_INSTALLER_TEST_FAIL_METADATA_PUBLISH = $previousEnvironment.FailMetadataPublish
         $env:FUNC_INSTALLER_TEST_FAIL_ROLLBACK = $previousEnvironment.FailRollback
-        $env:FUNC_INSTALLER_TEST_FAIL_WRAPPER_PUBLISH = $previousEnvironment.FailWrapperPublish
+        $env:FUNC_INSTALLER_TEST_FAIL_PAYLOAD_PUBLISH = $previousEnvironment.FailPayloadPublish
         $env:FUNC_INSTALLER_TEST_OS = $previousEnvironment.OperatingSystem
         $env:HOME = $previousEnvironment.Home
         $env:TMPDIR = $previousEnvironment.TmpDir
@@ -308,7 +308,8 @@ try {
     New-Item -ItemType Directory -Path $testRoot | Out-Null
     New-Item -ItemType Directory -Path $installerTempRoot | Out-Null
 
-    $powerShellExecutableName = if ($isWindowsHost) { 'func.exe' } else { 'func' }
+    $powerShellExecutableName = if ($isWindowsHost) { 'azfunc.exe' } else { 'azfunc' }
+    $legacyExecutableName = if ($isWindowsHost) { 'func.exe' } else { 'func' }
     $powerShellPayload = Join-Path $testRoot 'powershell-payload'
     New-Item -ItemType Directory -Path $powerShellPayload | Out-Null
     $powerShellExecutable = Join-Path $powerShellPayload $powerShellExecutableName
@@ -331,7 +332,7 @@ try {
 
     $invalidPowerShellPayload = Join-Path $testRoot 'invalid-powershell-payload'
     New-Item -ItemType Directory -Path $invalidPowerShellPayload | Out-Null
-    Set-Content -LiteralPath (Join-Path $invalidPowerShellPayload 'README.txt') -Value 'missing executable' -Encoding ascii
+    Copy-Item -LiteralPath $powerShellExecutable -Destination (Join-Path $invalidPowerShellPayload $legacyExecutableName)
     $invalidPowerShellArchive = Join-Path $testRoot $(if ($isWindowsHost) { 'invalid-func.zip' } else { 'invalid-func.tar.gz' })
     if ($isWindowsHost) {
         Compress-Archive -Path (Join-Path $invalidPowerShellPayload '*') -DestinationPath $invalidPowerShellArchive
@@ -341,24 +342,28 @@ try {
     }
 
     $powerShellInstall = Join-Path $testRoot 'custom powershell install'
+    New-Item -ItemType Directory -Path $powerShellInstall | Out-Null
+    $legacyExecutable = Join-Path $powerShellInstall $legacyExecutableName
+    Set-Content -LiteralPath $legacyExecutable -Value 'v4 executable' -Encoding ascii
     Assert-True ((Invoke-PowerShellInstaller -ArchivePath $powerShellArchive -InstallPath $powerShellInstall) -eq 0) `
         'install.ps1 failed to install a valid payload.'
     Assert-True (Test-Path -LiteralPath (Join-Path $powerShellInstall $powerShellExecutableName) -PathType Leaf) `
         "install.ps1 did not install $powerShellExecutableName."
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $powerShellInstall 'func5'))) 'install.ps1 created a func5 wrapper.'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $powerShellInstall 'func5.cmd'))) 'install.ps1 created a func5.cmd wrapper.'
     Assert-Metadata -InstallPath $powerShellInstall
 
     Set-Content -LiteralPath (Join-Path $powerShellInstall 'func.installation.json') -Value '{}' -Encoding ascii
     Assert-True ((Invoke-PowerShellInstaller -ArchivePath $powerShellArchive -InstallPath $powerShellInstall -Force) -eq 0) `
         'install.ps1 failed during an upgrade.'
+    Assert-True ((Get-Content -LiteralPath $legacyExecutable -Raw).Trim() -eq 'v4 executable') 'install.ps1 replaced the v4 executable.'
     Assert-Metadata -InstallPath $powerShellInstall
 
     if (-not $isWindowsHost) {
-        chmod 0755 (Join-Path $powerShellInstall 'func5')
-        Assert-True ($LASTEXITCODE -eq 0) 'Could not prepare the PowerShell wrapper mode for a restrictive-umask upgrade.'
         Assert-True ((Invoke-PowerShellInstaller -ArchivePath $powerShellArchive -InstallPath $powerShellInstall -Force `
             -RestrictiveUmask) -eq 0) 'install.ps1 failed during a restrictive-umask upgrade.'
-        Assert-True ((Get-UnixMode -Path (Join-Path $powerShellInstall 'func5')) -eq '755') `
-            'install.ps1 did not preserve shared wrapper permissions during a restrictive-umask upgrade.'
+        Assert-True ((Get-UnixMode -Path (Join-Path $powerShellInstall 'func.installation.json')) -eq '644') `
+            'install.ps1 did not preserve shared metadata permissions during a restrictive-umask upgrade.'
     }
 
     Assert-True ((Invoke-PowerShellInstaller -ArchivePath $powerShellArchive -InstallPath $powerShellInstall -Force -FailDownload) -ne 0) `
@@ -366,10 +371,8 @@ try {
     Assert-Metadata -InstallPath $powerShellInstall
 
     Set-Content -LiteralPath (Join-Path $powerShellInstall $powerShellExecutableName) -Value 'existing executable' -Encoding ascii
-    Set-Content -LiteralPath (Join-Path $powerShellInstall 'func5') -Value 'existing bash wrapper' -Encoding ascii
-    if ($isWindowsHost) {
-        Set-Content -LiteralPath (Join-Path $powerShellInstall 'func5.cmd') -Value 'existing cmd wrapper' -Encoding ascii
-    }
+    $installedContent = Join-Path $powerShellInstall 'linked-content/nested/sentinel.txt'
+    Set-Content -LiteralPath $installedContent -Value 'existing content' -Encoding ascii
     Assert-True ((Invoke-PowerShellInstaller -ArchivePath $invalidPowerShellArchive -InstallPath $powerShellInstall -Force) -ne 0) `
         "install.ps1 accepted an upgrade archive without $powerShellExecutableName."
     Assert-Metadata -InstallPath $powerShellInstall
@@ -382,39 +385,33 @@ try {
         Assert-Metadata -InstallPath $powerShellInstall
         Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellInstall $powerShellExecutableName) -Raw).Trim() -eq 'existing executable') `
             'install.ps1 did not restore the executable after late metadata failure.'
-        Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellInstall 'func5') -Raw).Trim() -eq 'existing bash wrapper') `
-            'install.ps1 did not restore the bash wrapper after late metadata failure.'
-        Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellInstall 'func5.cmd') -Raw).Trim() -eq 'existing cmd wrapper') `
-            'install.ps1 did not restore the cmd wrapper after late metadata failure.'
+        Assert-True ((Get-Content -LiteralPath $installedContent -Raw).Trim() -eq 'existing content') `
+            'install.ps1 did not restore the existing content after late metadata failure.'
 
         Assert-True ((Invoke-PowerShellInstaller -ArchivePath $powerShellArchive -InstallPath $powerShellInstall -Force `
-            -LockWrapper) -ne 0) 'install.ps1 unexpectedly reported successful rollback with a locked wrapper.'
+            -LockExecutable) -ne 0) 'install.ps1 unexpectedly reported successful rollback with a locked executable.'
         Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellInstall $powerShellExecutableName) -Raw).Trim() -eq 'existing executable') `
-            'install.ps1 stopped rollback before restoring the executable after a wrapper failure.'
-        Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellInstall 'func5') -Raw).Trim() -eq 'existing bash wrapper') `
-            'install.ps1 stopped rollback before restoring the bash wrapper.'
-        Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellInstall 'func5.cmd') -Raw).Trim() -eq 'existing cmd wrapper') `
-            'install.ps1 stopped rollback before restoring the cmd wrapper.'
+            'install.ps1 modified the locked executable.'
+        Assert-True ((Get-Content -LiteralPath $installedContent -Raw).Trim() -eq 'existing content') `
+            'install.ps1 stopped rollback before restoring the existing content.'
         $powerShellRecoveryBackups = @(Get-RecoveryBackupDirectories)
         Assert-True ($powerShellRecoveryBackups.Count -eq 1) `
             'install.ps1 did not retain exactly one recovery backup after incomplete rollback.'
         Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellRecoveryBackups[0].FullName $powerShellExecutableName) -Raw).Trim() -eq
             'existing executable') 'install.ps1 did not retain the executable recovery backup.'
-        Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellRecoveryBackups[0].FullName 'func5') -Raw).Trim() -eq
-            'existing bash wrapper') 'install.ps1 did not retain the wrapper recovery backup.'
-        Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellRecoveryBackups[0].FullName 'func5.cmd') -Raw).Trim() -eq
-            'existing cmd wrapper') 'install.ps1 did not retain the cmd wrapper recovery backup.'
+        Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellRecoveryBackups[0].FullName 'linked-content/nested/sentinel.txt') -Raw).Trim() -eq
+            'existing content') 'install.ps1 did not retain the content recovery backup.'
         Remove-RecoveryBackup -BackupDirectory $powerShellRecoveryBackups[0]
     } else {
         Assert-True ((Invoke-PowerShellInstaller -ArchivePath $powerShellArchive -InstallPath $powerShellInstall -Force `
-            -FailWrapperChmod) -ne 0) 'install.ps1 unexpectedly succeeded after wrapper chmod failed.'
+            -FailMetadataChmod) -ne 0) 'install.ps1 unexpectedly succeeded after metadata chmod failed.'
         Assert-Metadata -InstallPath $powerShellInstall
         Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellInstall $powerShellExecutableName) -Raw).Trim() -eq 'existing executable') `
-            'install.ps1 did not restore the executable after wrapper chmod failed.'
-        Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellInstall 'func5') -Raw).Trim() -eq 'existing bash wrapper') `
-            'install.ps1 did not restore the wrapper after wrapper chmod failed.'
-        & /usr/bin/env test -x (Join-Path $powerShellInstall 'func5')
-        Assert-True ($LASTEXITCODE -eq 0) 'install.ps1 did not restore the wrapper mode after wrapper chmod failed.'
+            'install.ps1 did not restore the executable after metadata chmod failed.'
+        Assert-True ((Get-Content -LiteralPath $installedContent -Raw).Trim() -eq 'existing content') `
+            'install.ps1 did not restore the existing content after metadata chmod failed.'
+        & /usr/bin/env test -x (Join-Path $powerShellInstall $powerShellExecutableName)
+        Assert-True ($LASTEXITCODE -eq 0) 'install.ps1 did not restore the executable mode after metadata chmod failed.'
 
         Assert-True ((Invoke-PowerShellInstaller -ArchivePath $powerShellArchive -InstallPath $powerShellInstall -Force `
             -FailRollback) -ne 0) 'install.ps1 unexpectedly reported successful rollback after restore failures.'
@@ -423,8 +420,8 @@ try {
             'install.ps1 did not retain exactly one recovery backup after incomplete rollback.'
         Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellRecoveryBackups[0].FullName $powerShellExecutableName) -Raw).Trim() -eq
             'existing executable') 'install.ps1 did not retain the executable recovery backup.'
-        Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellRecoveryBackups[0].FullName 'func5') -Raw).Trim() -eq
-            'existing bash wrapper') 'install.ps1 did not retain the wrapper recovery backup.'
+        Assert-True ((Get-Content -LiteralPath (Join-Path $powerShellRecoveryBackups[0].FullName 'linked-content/nested/sentinel.txt') -Raw).Trim() -eq
+            'existing content') 'install.ps1 did not retain the content recovery backup.'
         Remove-RecoveryBackup -BackupDirectory $powerShellRecoveryBackups[0]
     }
 
@@ -448,8 +445,6 @@ try {
         'install.ps1 replaced the metadata directory.'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $powerShellDirectoryCollision $powerShellExecutableName))) `
         'install.ps1 published the payload before rejecting a metadata directory collision.'
-    Assert-True (-not (Test-Path -LiteralPath (Join-Path $powerShellDirectoryCollision 'func5'))) `
-        'install.ps1 published a wrapper before rejecting a metadata directory collision.'
 
     $powerShellLinkInstall = Join-Path $testRoot 'powershell destination link'
     $powerShellExternalTarget = Join-Path $testRoot 'powershell external target'
@@ -476,7 +471,7 @@ try {
 
     $bashPayload = Join-Path $testRoot 'bash-payload'
     New-Item -ItemType Directory -Path $bashPayload | Out-Null
-    $bashExecutable = Join-Path $bashPayload 'func'
+    $bashExecutable = Join-Path $bashPayload 'azfunc'
     Set-Content -LiteralPath $bashExecutable -Value "#!/usr/bin/env bash`necho test`n" -Encoding utf8NoBOM
     $bashLinkedContent = Join-Path $bashPayload 'linked-content/nested'
     New-Item -ItemType Directory -Path $bashLinkedContent -Force | Out-Null
@@ -489,12 +484,12 @@ try {
     Assert-True ($LASTEXITCODE -eq 0) 'Could not create the bash test archive.'
     $invalidBashPayload = Join-Path $testRoot 'invalid-bash-payload'
     New-Item -ItemType Directory -Path $invalidBashPayload | Out-Null
-    Set-Content -LiteralPath (Join-Path $invalidBashPayload 'README.txt') -Value 'missing executable' -Encoding ascii
+    Copy-Item -LiteralPath $bashExecutable -Destination (Join-Path $invalidBashPayload 'func')
     $invalidBashArchive = Join-Path $testRoot 'invalid-func.tar.gz'
     & tar -czf $invalidBashArchive -C $invalidBashPayload .
     Assert-True ($LASTEXITCODE -eq 0) 'Could not create the invalid bash test archive.'
     $directoryBashPayload = Join-Path $testRoot 'directory-bash-payload'
-    New-Item -ItemType Directory -Path (Join-Path $directoryBashPayload 'func') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $directoryBashPayload 'azfunc') -Force | Out-Null
     $directoryBashArchive = Join-Path $testRoot 'directory-func.tar.gz'
     & tar -czf $directoryBashArchive -C $directoryBashPayload .
     Assert-True ($LASTEXITCODE -eq 0) 'Could not create the directory bash test archive.'
@@ -552,23 +547,11 @@ exec /usr/bin/env PATH=/usr/bin:/bin mv "$@"
     & $bashCommand -c 'chmod +x "$1"' -- (ConvertTo-BashPath $fakeMv)
     Assert-True ($LASTEXITCODE -eq 0) 'Could not make the fake mv executable.'
 
-    $fakeCat = Join-Path $fakeBin 'cat'
-    @'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ "${FUNC_INSTALLER_TEST_FAIL_WRAPPER_PUBLISH:-false}" == true && $# -eq 0 ]]; then
-    exit 74
-fi
-exec /usr/bin/env PATH=/usr/bin:/bin cat "$@"
-'@ | Set-Content -LiteralPath $fakeCat -Encoding utf8NoBOM
-    & $bashCommand -c 'chmod +x "$1"' -- (ConvertTo-BashPath $fakeCat)
-    Assert-True ($LASTEXITCODE -eq 0) 'Could not make the fake cat executable.'
-
     $fakeCp = Join-Path $fakeBin 'cp'
     @'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "${FUNC_INSTALLER_TEST_FAIL_ROLLBACK:-false}" == true ]]; then
+if [[ "${FUNC_INSTALLER_TEST_FAIL_ROLLBACK:-false}" == true || "${FUNC_INSTALLER_TEST_FAIL_PAYLOAD_PUBLISH:-false}" == true ]]; then
     source=
     for argument in "$@"; do
         case "$argument" in
@@ -576,7 +559,10 @@ if [[ "${FUNC_INSTALLER_TEST_FAIL_ROLLBACK:-false}" == true ]]; then
             *) source="$argument"; break ;;
         esac
     done
-    if [[ "$source" == */publication-backup/* ]]; then
+    if [[ "${FUNC_INSTALLER_TEST_FAIL_PAYLOAD_PUBLISH:-false}" == true && "$source" == */payload/. ]]; then
+        exit 74
+    fi
+    if [[ "${FUNC_INSTALLER_TEST_FAIL_ROLLBACK:-false}" == true && "$source" == */publication-backup/* ]]; then
         exit 76
     fi
 fi
@@ -588,9 +574,13 @@ exec /usr/bin/env PATH=/usr/bin:/bin cp "$@"
     $bashHome = Join-Path $testRoot 'bash-home'
     New-Item -ItemType Directory -Path $bashHome | Out-Null
     $bashInstall = Join-Path $testRoot 'custom-bash-install'
+    New-Item -ItemType Directory -Path $bashInstall | Out-Null
+    $legacyBashExecutable = Join-Path $bashInstall 'func'
+    Set-Content -LiteralPath $legacyBashExecutable -Value 'v4 executable' -Encoding utf8NoBOM
     Assert-True ((Invoke-BashInstaller -ArchivePath $bashArchive -InstallPath $bashInstall -HomePath $bashHome -FakeBinPath $fakeBin) -eq 0) `
         'install.sh failed to install a valid payload.'
-    Assert-True (Test-Path -LiteralPath (Join-Path $bashInstall 'func') -PathType Leaf) 'install.sh did not install func.'
+    Assert-True (Test-Path -LiteralPath (Join-Path $bashInstall 'azfunc') -PathType Leaf) 'install.sh did not install azfunc.'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $bashInstall 'func5'))) 'install.sh created a func5 wrapper.'
     Assert-Metadata -InstallPath $bashInstall
     $metadataMode = Get-UnixMode -Path (Join-Path $bashInstall 'func.installation.json')
     Assert-True ($metadataMode -eq '644') "install.sh wrote metadata with mode $metadataMode instead of 644."
@@ -598,59 +588,54 @@ exec /usr/bin/env PATH=/usr/bin:/bin cp "$@"
     $macInstall = Join-Path $testRoot 'custom-macos-install'
     Assert-True ((Invoke-BashInstaller -ArchivePath $bashArchive -InstallPath $macInstall -HomePath $bashHome -FakeBinPath $fakeBin -OperatingSystem Darwin) -eq 0) `
         'install.sh failed through the macOS platform path.'
-    Assert-True (Test-Path -LiteralPath (Join-Path $macInstall 'func') -PathType Leaf) `
-        'install.sh did not install func through the macOS platform path.'
+    Assert-True (Test-Path -LiteralPath (Join-Path $macInstall 'azfunc') -PathType Leaf) `
+        'install.sh did not install azfunc through the macOS platform path.'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $macInstall 'func'))) 'install.sh created a func alias.'
     Assert-Metadata -InstallPath $macInstall
 
     Set-Content -LiteralPath (Join-Path $bashInstall 'func.installation.json') -Value '{}' -Encoding ascii
     Assert-True ((Invoke-BashInstaller -ArchivePath $bashArchive -InstallPath $bashInstall -HomePath $bashHome -FakeBinPath $fakeBin -Force) -eq 0) `
         'install.sh failed during an upgrade.'
+    Assert-True ((Get-Content -LiteralPath $legacyBashExecutable -Raw).Trim() -eq 'v4 executable') 'install.sh replaced the v4 executable.'
     Assert-Metadata -InstallPath $bashInstall
 
     if (-not $isWindowsHost) {
-        chmod 0755 (Join-Path $bashInstall 'func5')
-        Assert-True ($LASTEXITCODE -eq 0) 'Could not prepare the Bash wrapper mode for a restrictive-umask upgrade.'
         Assert-True ((Invoke-BashInstaller -ArchivePath $bashArchive -InstallPath $bashInstall -HomePath $bashHome `
             -FakeBinPath $fakeBin -Force -RestrictiveUmask) -eq 0) 'install.sh failed during a restrictive-umask upgrade.'
-        Assert-True ((Get-UnixMode -Path (Join-Path $bashInstall 'func5')) -eq '755') `
-            'install.sh did not preserve shared wrapper permissions during a restrictive-umask upgrade.'
+        Assert-True ((Get-UnixMode -Path (Join-Path $bashInstall 'func.installation.json')) -eq '644') `
+            'install.sh did not preserve shared metadata permissions during a restrictive-umask upgrade.'
     }
 
     Assert-True ((Invoke-BashInstaller -ArchivePath $bashArchive -InstallPath $bashInstall -HomePath $bashHome -FakeBinPath $fakeBin -Force -FailDownload) -ne 0) `
         'install.sh unexpectedly succeeded during a failed upgrade.'
     Assert-Metadata -InstallPath $bashInstall
 
-    Set-Content -LiteralPath (Join-Path $bashInstall 'func') -Value 'existing executable' -Encoding utf8NoBOM
-    Set-Content -LiteralPath (Join-Path $bashInstall 'func5') -Value 'existing wrapper' -Encoding utf8NoBOM
+    Set-Content -LiteralPath (Join-Path $bashInstall 'azfunc') -Value 'existing executable' -Encoding utf8NoBOM
     Assert-True ((Invoke-BashInstaller -ArchivePath $invalidBashArchive -InstallPath $bashInstall -HomePath $bashHome -FakeBinPath $fakeBin -Force) -ne 0) `
-        'install.sh accepted an upgrade archive without func.'
+        'install.sh accepted an upgrade archive without azfunc.'
     Assert-Metadata -InstallPath $bashInstall
-    Assert-True ((Get-Content -LiteralPath (Join-Path $bashInstall 'func') -Raw).Trim() -eq 'existing executable') `
+    Assert-True ((Get-Content -LiteralPath (Join-Path $bashInstall 'azfunc') -Raw).Trim() -eq 'existing executable') `
         'install.sh modified the existing executable before rejecting an invalid upgrade payload.'
 
     Assert-True ((Invoke-BashInstaller -ArchivePath $directoryBashArchive -InstallPath $bashInstall -HomePath $bashHome -FakeBinPath $fakeBin -Force) -ne 0) `
-        'install.sh accepted a directory in place of func.'
+        'install.sh accepted a directory in place of azfunc.'
     Assert-Metadata -InstallPath $bashInstall
-    Assert-True ((Get-Content -LiteralPath (Join-Path $bashInstall 'func') -Raw).Trim() -eq 'existing executable') `
+    Assert-True ((Get-Content -LiteralPath (Join-Path $bashInstall 'azfunc') -Raw).Trim() -eq 'existing executable') `
         'install.sh modified the existing executable before rejecting a directory payload.'
 
     Assert-True ((Invoke-BashInstaller -ArchivePath $bashArchive -InstallPath $bashInstall -HomePath $bashHome `
         -FakeBinPath $fakeBin -Force -FailMetadataPublish) -ne 0) `
         'install.sh unexpectedly succeeded after a late metadata publication failure.'
     Assert-Metadata -InstallPath $bashInstall
-    Assert-True ((Get-Content -LiteralPath (Join-Path $bashInstall 'func') -Raw).Trim() -eq 'existing executable') `
+    Assert-True ((Get-Content -LiteralPath (Join-Path $bashInstall 'azfunc') -Raw).Trim() -eq 'existing executable') `
         'install.sh did not restore the executable after late metadata failure.'
-    Assert-True ((Get-Content -LiteralPath (Join-Path $bashInstall 'func5') -Raw).Trim() -eq 'existing wrapper') `
-        'install.sh did not restore the wrapper after late metadata failure.'
 
     Assert-True ((Invoke-BashInstaller -ArchivePath $bashArchive -InstallPath $bashInstall -HomePath $bashHome `
-        -FakeBinPath $fakeBin -Force -FailWrapperPublish) -ne 0) `
-        'install.sh unexpectedly succeeded after wrapper publication failed.'
+        -FakeBinPath $fakeBin -Force -FailPayloadPublish) -ne 0) `
+        'install.sh unexpectedly succeeded after payload publication failed.'
     Assert-Metadata -InstallPath $bashInstall
-    Assert-True ((Get-Content -LiteralPath (Join-Path $bashInstall 'func') -Raw).Trim() -eq 'existing executable') `
-        'install.sh did not restore the executable after wrapper publication failed.'
-    Assert-True ((Get-Content -LiteralPath (Join-Path $bashInstall 'func5') -Raw).Trim() -eq 'existing wrapper') `
-        'install.sh did not restore the wrapper after wrapper publication failed.'
+    Assert-True ((Get-Content -LiteralPath (Join-Path $bashInstall 'azfunc') -Raw).Trim() -eq 'existing executable') `
+        'install.sh did not restore the executable after payload publication failed.'
 
     Assert-True ((Invoke-BashInstaller -ArchivePath $bashArchive -InstallPath $bashInstall -HomePath $bashHome `
         -FakeBinPath $fakeBin -Force -FailMetadataPublish -FailRollback) -ne 0) `
@@ -658,10 +643,8 @@ exec /usr/bin/env PATH=/usr/bin:/bin cp "$@"
     $bashRecoveryBackups = @(Get-RecoveryBackupDirectories)
     Assert-True ($bashRecoveryBackups.Count -eq 1) `
         'install.sh did not retain exactly one recovery backup after incomplete rollback.'
-    Assert-True ((Get-Content -LiteralPath (Join-Path $bashRecoveryBackups[0].FullName 'func') -Raw).Trim() -eq
+    Assert-True ((Get-Content -LiteralPath (Join-Path $bashRecoveryBackups[0].FullName 'azfunc') -Raw).Trim() -eq
         'existing executable') 'install.sh did not retain the executable recovery backup.'
-    Assert-True ((Get-Content -LiteralPath (Join-Path $bashRecoveryBackups[0].FullName 'func5') -Raw).Trim() -eq
-        'existing wrapper') 'install.sh did not retain the wrapper recovery backup.'
     Remove-RecoveryBackup -BackupDirectory $bashRecoveryBackups[0]
 
     $bashFailedInstall = Join-Path $testRoot 'failed-bash-install'
@@ -672,7 +655,7 @@ exec /usr/bin/env PATH=/usr/bin:/bin cp "$@"
 
     $bashInvalidInstall = Join-Path $testRoot 'invalid-bash-install'
     Assert-True ((Invoke-BashInstaller -ArchivePath $invalidBashArchive -InstallPath $bashInvalidInstall -HomePath $bashHome -FakeBinPath $fakeBin) -ne 0) `
-        'install.sh accepted a fresh archive without func.'
+        'install.sh accepted a fresh archive without azfunc.'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $bashInvalidInstall 'func.installation.json'))) `
         'install.sh wrote metadata for an invalid payload.'
 
@@ -682,10 +665,8 @@ exec /usr/bin/env PATH=/usr/bin:/bin cp "$@"
         'install.sh accepted a metadata directory collision.'
     Assert-True (Test-Path -LiteralPath (Join-Path $bashDirectoryCollision 'func.installation.json') -PathType Container) `
         'install.sh replaced the metadata directory.'
-    Assert-True (-not (Test-Path -LiteralPath (Join-Path $bashDirectoryCollision 'func'))) `
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $bashDirectoryCollision 'azfunc'))) `
         'install.sh published the payload before rejecting a metadata directory collision.'
-    Assert-True (-not (Test-Path -LiteralPath (Join-Path $bashDirectoryCollision 'func5'))) `
-        'install.sh published a wrapper before rejecting a metadata directory collision.'
 
     if (-not $isWindowsHost) {
         $bashLinkInstall = Join-Path $testRoot 'bash destination link'
@@ -702,7 +683,7 @@ exec /usr/bin/env PATH=/usr/bin:/bin cp "$@"
         Assert-True ([bool] $bashLinkItem.LinkType) 'install.sh removed the existing destination link.'
         Assert-True ((Get-Content -LiteralPath (Join-Path $bashExternalTarget 'sentinel.txt') -Raw).Trim() -eq
             'existing external content') 'install.sh modified a destination link target.'
-        Assert-True (-not (Test-Path -LiteralPath (Join-Path $bashLinkInstall 'func'))) `
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $bashLinkInstall 'azfunc'))) `
             'install.sh published the executable before rejecting a destination link.'
         Assert-True (-not (Test-Path -LiteralPath (Join-Path $bashLinkInstall 'func.installation.json'))) `
             'install.sh wrote metadata after rejecting a destination link.'

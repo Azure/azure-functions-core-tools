@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
+
 namespace Azure.Functions.Cli.Workers;
 
 /// <summary>
@@ -18,7 +20,7 @@ internal static class FunctionsWorkerWorkloadPackages
     }
 
     public static string GetInstallCommand(FunctionsWorkerId workerId)
-        => $"func workload install {GetPackageId(workerId)} --exact";
+        => $"{Constants.CliName} workload install {GetPackageId(workerId)} --exact";
 
     public static string GetRepairCommand(FunctionsWorkerId workerId)
         => $"{GetInstallCommand(workerId)} --force";

@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Workload;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
@@ -60,7 +61,7 @@ internal sealed class SetupDependencyInstaller(
             bool providesStack = string.Equals(active?.Entry.Stack?.Identifier, dependency.Name, StringComparison.OrdinalIgnoreCase);
             if (active is not null && (active.Version > target || (active.Version == target && !providesStack)))
             {
-                return SetupDependencyResult.Failed(dependency, $"Installing {dependency.PackageId} {target} would not activate stack '{dependency.Name}': version {active.Version} is active for {rid}. Run 'func workload list' to review installed versions.");
+                return SetupDependencyResult.Failed(dependency, $"Installing {dependency.PackageId} {target} would not activate stack '{dependency.Name}': version {active.Version} is active for {rid}. Run '{Constants.CliName} workload list' to review installed versions.");
             }
 
             // An older side-by-side copy or a package for another RID cannot satisfy the requested stack.
@@ -299,7 +300,7 @@ internal sealed class SetupDependencyInstaller(
     private static string ChannelFallbackWarning(SetupDependency dependency, BundleChannel channel)
     {
         string suggestion = dependency.SearchAlias is { } alias
-            ? $" Find a matching workload with: func workload search {alias} --prerelease"
+            ? $" Find a matching workload with: {Constants.CliName} workload search {alias} --prerelease"
             : string.Empty;
         return $"No '{channel.ToDisplayString()}' {dependency.DisplayName} is available; using stable instead.{suggestion}";
     }

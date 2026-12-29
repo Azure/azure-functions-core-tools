@@ -187,7 +187,7 @@ public sealed class SetupProgramAdvisoryTests(ITestOutputHelper output)
                 using StringReader lines = new(result.StandardOutput);
                 lines.ReadLine().Should().Be(expectedVersion.Split('+')[0]);
             }
-            else if (!args.Contains("[suggest]")) result.StandardOutput.Should().Contain("func setup").And.Contain("--format");
+            else if (!args.Contains("[suggest]")) result.StandardOutput.Should().Contain("azfunc setup").And.Contain("--format");
 
             result.StandardOutput.Contains("A newer version", StringComparison.Ordinal).Should().Be(advisory);
             result.StandardOutput.Contains(CachedVersion, StringComparison.Ordinal).Should().Be(advisory);

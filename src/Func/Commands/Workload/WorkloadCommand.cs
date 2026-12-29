@@ -1,12 +1,13 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Hosting;
 
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// Parent <c>func workload</c> command. Subcommands manage workload installation,
+/// Parent <c>azfunc workload</c> command. Subcommands manage workload installation,
 /// inspection, and updates.
 ///
 /// Parent-only: relies on <see cref="FuncCliCommand.ExecuteAsync"/>'s default
@@ -23,9 +24,9 @@ internal sealed class WorkloadCommand : FuncCliCommand, IBuiltInCommand
         WorkloadPruneCommand pruneCommand)
         : base(
             "workload",
-            "Manage Func CLI workloads. "
+            "Manage Azure Functions CLI workloads. "
             + "Each subcommand acts on a single workload package (install, uninstall, list, update, search, prune). "
-            + "For setting up a full dev environment for a stack, see 'func setup'.")
+            + $"For setting up a full dev environment for a stack, see '{Constants.CliName} setup'.")
     {
         ArgumentNullException.ThrowIfNull(listCommand);
         ArgumentNullException.ThrowIfNull(installCommand);

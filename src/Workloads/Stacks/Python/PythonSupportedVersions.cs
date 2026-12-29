@@ -13,7 +13,7 @@ internal class PythonSupportedVersions
     internal const string PreferredVersion = "3.14";
     internal const string WinArm64Rid = "win-arm64";
 
-    // Oldest Python version func runs, even when the installed worker payload still ships older versions.
+    // Oldest Python version azfunc runs, even when the installed worker payload still ships older versions.
     internal static readonly Version MinimumVersion = new(3, 11);
 
     // Mirrors the payloads shipped by the Python worker workload (src/Workloads/Workers/Python), from MinimumVersion up.

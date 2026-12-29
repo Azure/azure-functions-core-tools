@@ -36,7 +36,37 @@ public sealed class SystemFileSystemTests : IDisposable
     }
 
     [Fact]
-    public void CreateAndOpenRead_TruncateAndReadFile()
+    public void LastWriteTimeUtc_Set_UpdatesExistingFile()
+    {
+        IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "a.txt"));
+        File.WriteAllText(file.FullName, "x");
+        DateTime timestamp = new(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+
+        file.LastWriteTimeUtc = timestamp;
+
+        File.GetLastWriteTimeUtc(file.FullName).Should().Be(timestamp);
+    }
+
+    [Fact]
+    public void LastWriteTimeUtc_SetOnMissingFile_ThrowsWithoutCreatingFile()
+    {
+        IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "missing.txt"));
+
+        ((Action)(() => file.LastWriteTimeUtc = DateTime.UtcNow)).Should().Throw<FileNotFoundException>();
+
+        File.Exists(file.FullName).Should().BeFalse();
+    }
+
+    [Fact]
+    public void LastWriteTimeUtc_SetWithMissingParent_ThrowsDirectoryNotFound()
+    {
+        IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "missing", "a.txt"));
+
+        ((Action)(() => file.LastWriteTimeUtc = DateTime.UtcNow)).Should().Throw<DirectoryNotFoundException>();
+    }
+
+    [Fact]
+    public void Create_TruncatesExistingFileAndAllowsReadingAndWriting()
     {
         IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "a.bin"));
         File.WriteAllBytes(file.FullName, [1, 2, 3, 4]);
@@ -47,6 +77,8 @@ public sealed class SystemFileSystemTests : IDisposable
         using (Stream output = file.Create())
         {
             output.Write([5, 6]);
+            output.Position = 0;
+            output.ReadByte().Should().Be(5);
         }
 
         using Stream input = file.OpenRead();

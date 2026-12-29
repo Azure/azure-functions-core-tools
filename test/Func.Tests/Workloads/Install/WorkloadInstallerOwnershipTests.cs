@@ -116,7 +116,7 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
     }
 
     [Fact]
-    public async Task InstallFromPackage_ForcedReinstallStoreFails_KeepsReplacementPayload()
+    public async Task InstallFromPackage_ForcedReinstallStoreFails_RestoresPreviousPayload()
     {
         WorkloadEntry existing = ExistingEntry("test.workload", "1.0.0");
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([existing]);
@@ -133,8 +133,9 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
 
         await act.Should().ThrowExactlyAsync<InvalidOperationException>();
         Directory.Exists(installDir).Should().BeTrue();
-        File.Exists(stalePath).Should().BeFalse();
-        File.Exists(Path.Combine(installDir, "tools", "any", "Test.dll")).Should().BeTrue();
+        File.Exists(stalePath).Should().BeTrue("the registry still references the previous payload");
+        File.Exists(Path.Combine(installDir, "tools", "any", "Test.dll")).Should().BeFalse();
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(installDir)!).Should().Equal(installDir);
     }
 
     [Fact]

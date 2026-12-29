@@ -6,7 +6,7 @@ using System.Reflection;
 namespace Azure.Functions.Cli.Abstractions.Common;
 
 /// <summary>
-/// Resolves the func CLI home directory (the on-disk root the CLI persists
+/// Resolves the Azure Functions CLI home directory (the on-disk root the CLI persists
 /// configuration, profiles, caches, workloads, etc. under). The only
 /// configurable input is the <see cref="Constants.FuncHomeEnvironmentVariable"/>
 /// environment variable; everything else (config files, command-line options)

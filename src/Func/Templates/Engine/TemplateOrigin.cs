@@ -32,7 +32,7 @@ internal enum TemplateOriginKind
     Unknown,
 
     /// <summary>
-    /// A NuGet template package installed with <c>func templates install</c>.
+    /// A NuGet template package installed with <c>azfunc new install</c>.
     /// </summary>
     TemplatePackage,
 

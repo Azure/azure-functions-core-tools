@@ -2,11 +2,11 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Run func cli",
+            "name": "Run azfunc",
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build",
-            "program": "${workspaceFolder}/out/bin/Func/debug/func.dll",
+            "program": "${workspaceFolder}/out/bin/Func/debug/azfunc.dll",
             "env": {
                 "CLI_DEBUG": "1"
             },
@@ -16,11 +16,11 @@
             "stopAtEntry": false
         },
         {
-            "name": "Run func cli (debug workload)",
+            "name": "Run azfunc (debug workload)",
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build-and-deploy-workload",
-            "program": "${workspaceFolder}/out/bin/Func/debug/func.dll",
+            "program": "${workspaceFolder}/out/bin/Func/debug/azfunc.dll",
             "env": {
                 "CLI_DEBUG": "1",
                 "FUNC_CLI_WORKLOADS_HOME": "${workspaceFolder}/.debug-workloads"
@@ -32,11 +32,11 @@
             "justMyCode": false
         },
         {
-            "name": "Run func cli (debug workload, auto-install)",
+            "name": "Run azfunc (debug workload, auto-install)",
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build-and-deploy-workload (auto-install)",
-            "program": "${workspaceFolder}/out/bin/Func/debug/func.dll",
+            "program": "${workspaceFolder}/out/bin/Func/debug/azfunc.dll",
             "env": {
                 "CLI_DEBUG": "1",
                 "FUNC_CLI_WORKLOADS_HOME": "${workspaceFolder}/.debug-workloads"
@@ -57,7 +57,7 @@
         {
             "id": "funcArgs",
             "type": "promptString",
-            "description": "Args to pass to the 'func' command (e.g. 'init MyApp -w dotnet')",
+            "description": "Args to pass to 'azfunc' (e.g. 'new app --output MyApp --language csharp')",
             "default": "--version"
         }
     ]

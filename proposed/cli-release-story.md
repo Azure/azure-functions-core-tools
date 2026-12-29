@@ -66,7 +66,7 @@ content stays in workloads on NuGet.
   queuing its release pipeline (`eng/ci/release/official-release.workload.*.yml`).
   The pipeline packs the workload and publishes a `.nupkg` to a NuGet feed
   (staging `public/pre-release`, with a partner drop). Users acquire workloads
-  with `func workload install`. See `vnext-release-process.md`.
+  with `azfunc workload install`. See `vnext-release-process.md`.
 - The CLI binary is distributed by `install.sh` / `install.ps1`
   (`https://aka.ms/func-cli/install.sh`), which resolves the latest `v5.*`
   GitHub Release and downloads `func-{os}-{arch}.tar.gz`. The CLI release is

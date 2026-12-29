@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 
 namespace Azure.Functions.Cli.Workloads;
@@ -67,9 +68,9 @@ internal sealed class WorkloadHintRenderer(IInteractionService interaction) : IW
             $"Auto-selecting '{hint.RequestedStack}' (the only installed stack available to {hint.ActionDescription}).");
         _interaction.WriteLine(l => l
             .Muted("Install more with ")
-            .Command("func setup")
+            .Command($"{Constants.CliName} setup")
             .Muted(" or run ")
-            .Command("func workload search --stack")
+            .Command($"{Constants.CliName} workload search --stack")
             .Muted(" to discover available stacks."));
     }
 
@@ -90,9 +91,9 @@ internal sealed class WorkloadHintRenderer(IInteractionService interaction) : IW
         _interaction.WriteBlankLine();
         _interaction.WriteLine(l => l
             .Muted("Run ")
-            .Command("func workload search --stack")
+            .Command($"{Constants.CliName} workload search --stack")
             .Muted(" to find stack packages. Install one with ")
-            .Command("func workload install <package-id> --exact")
+            .Command($"{Constants.CliName} workload install <package-id> --exact")
             .Muted("."));
     }
 }

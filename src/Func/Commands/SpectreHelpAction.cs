@@ -11,25 +11,26 @@ namespace Azure.Functions.Cli.Commands;
 /// so that --help and -h render uniform Spectre-based output.
 /// Uses the HelpCommand's renderer to generate help from real Command metadata.
 /// </summary>
-internal sealed class SpectreHelpAction : SynchronousCommandLineAction
+internal sealed class SpectreHelpAction(HelpCommand helpCommand) : AsynchronousCommandLineAction
 {
-    private readonly HelpCommand _helpCommand;
+    private readonly HelpCommand _helpCommand = helpCommand ?? throw new ArgumentNullException(nameof(helpCommand));
 
-    public SpectreHelpAction(HelpCommand helpCommand)
+    public override Task<int> InvokeAsync(ParseResult parseResult, CancellationToken cancellationToken = default)
     {
-        _helpCommand = helpCommand ?? throw new ArgumentNullException(nameof(helpCommand));
-    }
-
-    public override int Invoke(ParseResult parseResult)
-    {
+        cancellationToken.ThrowIfCancellationRequested();
         Command command = parseResult.CommandResult.Command;
 
         if (command is RootCommand)
         {
-            return _helpCommand.ShowGeneralHelp();
+            return Task.FromResult(_helpCommand.ShowGeneralHelp());
+        }
+
+        if (command is FuncCliCommand funcCommand)
+        {
+            return funcCommand.ShowHelpAsync(parseResult, _helpCommand, cancellationToken);
         }
 
         _helpCommand.RenderCommandHelp(command);
-        return 0;
+        return Task.FromResult(0);
     }
 }

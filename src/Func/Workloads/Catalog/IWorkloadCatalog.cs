@@ -119,7 +119,7 @@ internal interface IWorkloadCatalog
     /// <summary>
     /// Lists every version of <paramref name="packageId"/> visible on the
     /// configured source, including prerelease versions. Used by
-    /// <c>func workload search</c> to surface the latest version of each
+    /// <c>azfunc workload search</c> to surface the latest version of each
     /// release channel (stable, preview, experimental, ...) instead of just
     /// the single highest version.
     /// </summary>

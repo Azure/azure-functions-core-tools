@@ -25,9 +25,6 @@ namespace Azure.Functions.Cli.Workloads;
 /// </summary>
 internal sealed class ExternalCommand : FuncCliCommand
 {
-    private static readonly MethodInfo _createOptionMethod =
-        typeof(ExternalCommand).GetMethod(nameof(CreateTypedOption), BindingFlags.NonPublic | BindingFlags.Static)!;
-
     private static readonly MethodInfo _createArgumentMethod =
         typeof(ExternalCommand).GetMethod(nameof(CreateTypedArgument), BindingFlags.NonPublic | BindingFlags.Static)!;
 
@@ -110,10 +107,7 @@ internal sealed class ExternalCommand : FuncCliCommand
                     $"command '{Source.Name}' declared a duplicate option token '{descriptor.ShortName}'.");
             }
 
-            var sclOption = (Option)_createOptionMethod
-                .MakeGenericMethod(descriptor.ValueType)
-                .Invoke(null, [descriptor])!;
-
+            Option sclOption = CommandOptionAdapter.CreateOption(descriptor);
             Options.Add(sclOption);
             _optionLookup.Add(descriptor, sclOption);
         }
@@ -183,24 +177,6 @@ internal sealed class ExternalCommand : FuncCliCommand
     private WorkloadOperationException BuildSourceError(string message)
         => new(Workload, message);
 
-    private static Option<T> CreateTypedOption<T>(FuncCommandOption descriptor)
-    {
-        var typed = (FuncCommandOption<T>)descriptor;
-        string[] aliases = typed.ShortName is null ? [] : [typed.ShortName];
-        var option = new Option<T>(typed.Name, aliases)
-        {
-            Description = typed.Description,
-        };
-
-        if (typed.HasDefaultValue)
-        {
-            T? defaultValue = typed.DefaultValue;
-            option.DefaultValueFactory = _ => defaultValue;
-        }
-
-        return option;
-    }
-
     private static Argument<T> CreateTypedArgument<T>(FuncCommandArgument descriptor)
     {
         var typed = (FuncCommandArgument<T>)descriptor;
@@ -221,7 +197,7 @@ internal sealed class ExternalCommand : FuncCliCommand
     private sealed class ParseResultInvocationContext : FuncCommandInvocationContext
     {
         private readonly ParseResult _parseResult;
-        private readonly IReadOnlyDictionary<FuncCommandOption, Option> _options;
+        private readonly CommandOptionAdapter _options;
         private readonly IReadOnlyDictionary<FuncCommandArgument, Argument> _arguments;
 
         public ParseResultInvocationContext(
@@ -230,24 +206,11 @@ internal sealed class ExternalCommand : FuncCliCommand
             IReadOnlyDictionary<FuncCommandArgument, Argument> arguments)
         {
             _parseResult = parseResult;
-            _options = options;
+            _options = new CommandOptionAdapter(parseResult, options);
             _arguments = arguments;
         }
 
-        public override T? GetValue<T>(FuncCommandOption<T> option)
-            where T : default
-        {
-            ArgumentNullException.ThrowIfNull(option);
-            if (!_options.TryGetValue(option, out Option? sclOption))
-            {
-                throw new ArgumentException(
-                    $"Option '{option.Name}' is not declared on the command being executed. " +
-                    "Pass the same FuncCommandOption instance the command exposed through Options.",
-                    nameof(option));
-            }
-
-            return _parseResult.GetValue((Option<T>)sclOption);
-        }
+        public override T? GetValue<T>(FuncCommandOption<T> option) where T : default => _options.GetValue(option);
 
         public override T? GetValue<T>(FuncCommandArgument<T> argument)
             where T : default

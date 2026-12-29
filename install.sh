@@ -15,6 +15,7 @@ readonly HEAD_REQUEST_TIMEOUT_SEC=60
 readonly DEFAULT_INSTALL_DIR="$HOME/.azure-functions"
 readonly STABLE_DOWNLOAD_BASE_URL="https://cdn.functions.azure.com/public"
 readonly STAGING_DOWNLOAD_BASE_URL="https://cdn-staging.functions.azure.com/public"
+readonly CLI_NAME="azfunc"
 readonly INSTALLATION_METADATA_FILE="func.installation.json"
 readonly INSTALLATION_METADATA_JSON='{"schemaVersion":1,"updatePolicy":"in-place"}'
 readonly RED='\033[0;31m'
@@ -91,8 +92,8 @@ show_help() {
 Azure Functions CLI installer
 
 DESCRIPTION:
-    Downloads and installs the func CLI for the current platform.
-    Automatically updates your shell profile so func is on PATH in new terminals.
+    Downloads and installs the Azure Functions CLI for the current platform.
+    Automatically updates your shell profile so azfunc is on PATH in new terminals.
 
 USAGE:
     ./install.sh [OPTIONS]
@@ -114,18 +115,18 @@ ENVIRONMENT VARIABLES (back-compat, flags take precedence):
 
 GITHUB ACTIONS:
     When GITHUB_ACTIONS=true, the install dir is also appended to $GITHUB_PATH so
-    func is available in subsequent workflow steps.
+    azfunc is available in subsequent workflow steps.
 
 EXAMPLES:
     ./install.sh
-    ./install.sh --install-path ~/bin/func
+    ./install.sh --install-path ~/bin/azfunc
     ./install.sh --version 5.0.0 --force
     ./install.sh --prerelease
 
     # Piped execution:
     curl -sSL https://aka.ms/func-cli/install.sh | bash
     curl -sSL https://aka.ms/func-cli/install.sh | bash -s -- --prerelease
-    curl -sSL https://aka.ms/func-cli/install.sh | bash -s -- --install-path ~/bin/func
+    curl -sSL https://aka.ms/func-cli/install.sh | bash -s -- --install-path ~/bin/azfunc
 EOF
 }
 
@@ -373,7 +374,7 @@ resolve_version() {
     fi
 
     if [[ "$PRERELEASE" == true ]]; then
-        say_info "Resolving latest 5.x pre-release..."
+        say_info "Resolving latest 5.x release, including pre-releases..."
     else
         say_info "Resolving latest stable 5.x release..."
     fi
@@ -405,12 +406,12 @@ resolve_version
 ASSET_NAME="func-${RID}.tar.gz"
 DOWNLOAD_URL="${DOWNLOAD_BASE_URL}/cli/v5/${VERSION}/${ASSET_NAME}"
 
-say_info "Installing func CLI ${VERSION} (${RID})..."
+say_info "Installing Azure Functions CLI ${VERSION} (${RID})..."
 
 # --- Check existing install ---
 
-if [[ -f "${INSTALL_DIR}/func" && "$FORCE" != true ]]; then
-    say_error "func CLI is already installed at ${INSTALL_DIR}."
+if [[ -f "${INSTALL_DIR}/${CLI_NAME}" && "$FORCE" != true ]]; then
+    say_error "Azure Functions CLI is already installed at ${INSTALL_DIR}/${CLI_NAME}."
     say_error "To overwrite, re-run with --force."
     exit 0
 fi
@@ -441,8 +442,9 @@ else
     mkdir -p "$PAYLOAD_DIR"
     tar --no-same-owner -xzf "${TEMP_DIR}/${ASSET_NAME}" -C "$PAYLOAD_DIR"
 
-    if [[ -L "${PAYLOAD_DIR}/func" || ! -f "${PAYLOAD_DIR}/func" || ! -x "${PAYLOAD_DIR}/func" ]]; then
-        say_error "The downloaded archive does not contain an executable func CLI."
+    PAYLOAD_EXE="${PAYLOAD_DIR}/${CLI_NAME}"
+    if [[ -L "$PAYLOAD_EXE" || ! -f "$PAYLOAD_EXE" || ! -x "$PAYLOAD_EXE" ]]; then
+        say_error "The downloaded archive does not contain an executable ${CLI_NAME}. Use the installer for the requested CLI version."
         exit 1
     fi
     if [[ -e "${PAYLOAD_DIR}/${INSTALLATION_METADATA_FILE}" || -L "${PAYLOAD_DIR}/${INSTALLATION_METADATA_FILE}" ]]; then
@@ -453,12 +455,9 @@ else
     mkdir -p "$INSTALL_DIR"
     PUBLICATION_BACKUP_DIR="${TEMP_DIR}/publication-backup"
     mkdir "$PUBLICATION_BACKUP_DIR"
-    PUBLICATION_NAMES=("func5")
+    PUBLICATION_NAMES=()
     while IFS= read -r -d '' payload_entry; do
-        payload_name="${payload_entry#"${PAYLOAD_DIR}/"}"
-        if [[ "$payload_name" != "func5" ]]; then
-            PUBLICATION_NAMES+=("$payload_name")
-        fi
+        PUBLICATION_NAMES+=("${payload_entry#"${PAYLOAD_DIR}/"}")
     done < <(find "$PAYLOAD_DIR" -mindepth 1 -maxdepth 1 -print0)
 
     while IFS= read -r -d '' payload_entry; do
@@ -492,18 +491,8 @@ else
         cp -pR "${PAYLOAD_DIR}/." "$INSTALL_DIR/" || return 1
 
         if [[ "$OS" == "osx" ]]; then
-            xattr -d com.apple.quarantine "${INSTALL_DIR}/func" 2>/dev/null || true
+            xattr -d com.apple.quarantine "${INSTALL_DIR}/${CLI_NAME}" 2>/dev/null || true
         fi
-
-        # Drop a func5 wrapper so v5 can be invoked side-by-side with a v4 `func` on PATH.
-        if ! cat > "${INSTALL_DIR}/func5" <<'EOF'
-#!/usr/bin/env bash
-exec "$(dirname "$0")/func" "$@"
-EOF
-        then
-            return 1
-        fi
-        chmod 0755 "${INSTALL_DIR}/func5" || return 1
         write_installation_metadata || return 1
     }
 
@@ -574,36 +563,15 @@ detect_shell_config() {
 build_path_export() {
     local shell_name="$1"
     local dir="$2"
-    local prepend="$3"
     case "$shell_name" in
         fish)
-            if [[ "$prepend" == true ]]; then
-                printf "set -gx PATH %s \$PATH" "$dir"
-            else
-                printf "set -gx PATH \$PATH %s" "$dir"
-            fi
+            printf "set -gx PATH %s \$PATH" "$dir"
             ;;
         *)
-            if [[ "$prepend" == true ]]; then
-                printf "export PATH=\"%s:\$PATH\"" "$dir"
-            else
-                printf "export PATH=\"\$PATH:%s\"" "$dir"
-            fi
+            printf "export PATH=\"%s:\$PATH\"" "$dir"
             ;;
     esac
 }
-
-# Detect a pre-existing 'func' outside our install dir (e.g. Core Tools v4).
-# If present: APPEND so v4 keeps winning and only 'func5' resolves to v5.
-# Otherwise: PREPEND so new users get 'func' = v5 by default.
-EXISTING_FUNC=""
-if command -v func >/dev/null 2>&1; then
-    RESOLVED=$(command -v func)
-    case "$RESOLVED" in
-        "${INSTALL_DIR}/"*) ;;
-        *) EXISTING_FUNC="$RESOLVED" ;;
-    esac
-fi
 
 UPDATED_PROFILE=""
 if [[ "$SKIP_PATH" == true ]]; then
@@ -611,9 +579,7 @@ if [[ "$SKIP_PATH" == true ]]; then
 elif [[ ":$PATH:" != *":${INSTALL_DIR}:"* ]]; then
     SHELL_NAME=$(basename "${SHELL:-bash}")
     PROFILE=$(detect_shell_config "$SHELL_NAME")
-    PREPEND=true
-    [[ -n "$EXISTING_FUNC" ]] && PREPEND=false
-    EXPORT_LINE=$(build_path_export "$SHELL_NAME" "$INSTALL_DIR" "$PREPEND")
+    EXPORT_LINE=$(build_path_export "$SHELL_NAME" "$INSTALL_DIR")
 
     if [[ "$DRY_RUN" == true ]]; then
         say_info "[DRY RUN] Would append to ${PROFILE}: ${EXPORT_LINE}"
@@ -624,16 +590,12 @@ elif [[ ":$PATH:" != *":${INSTALL_DIR}:"* ]]; then
         else
             printf "\n# Added by Azure Functions CLI installer\n%s\n" "$EXPORT_LINE" >> "$PROFILE"
         fi
-        if [[ "$PREPEND" == true ]]; then
-            export PATH="${INSTALL_DIR}:${PATH}"
-        else
-            export PATH="${PATH}:${INSTALL_DIR}"
-        fi
+        export PATH="${INSTALL_DIR}:${PATH}"
         UPDATED_PROFILE="$PROFILE"
     fi
 fi
 
-# GitHub Actions: make func available in subsequent workflow steps.
+# GitHub Actions: make azfunc available in subsequent workflow steps.
 if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${GITHUB_PATH:-}" ]]; then
     if [[ "$DRY_RUN" == true ]]; then
         say_info "[DRY RUN] Would append ${INSTALL_DIR} to \$GITHUB_PATH"
@@ -644,14 +606,14 @@ if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${GITHUB_PATH:-}" ]]; then
 fi
 
 if [[ "$DRY_RUN" == true ]]; then
-    say_success "[DRY RUN] func CLI ${VERSION} would be installed to ${INSTALL_DIR}"
+    say_success "[DRY RUN] Azure Functions CLI ${VERSION} would be installed to ${INSTALL_DIR}/${CLI_NAME}"
     exit 0
 fi
 
-say_success "func CLI ${VERSION} successfully installed to: ${INSTALL_DIR}/func"
+say_success "Azure Functions CLI ${VERSION} successfully installed to: ${INSTALL_DIR}/${CLI_NAME}"
 
 if [[ -n "$UPDATED_PROFILE" ]]; then
-    say_success "Successfully added func to \$PATH in ${UPDATED_PROFILE}"
+    say_success "Successfully added ${CLI_NAME} to \$PATH in ${UPDATED_PROFILE}"
 fi
 
 # --- Telemetry notice ---
@@ -662,17 +624,6 @@ say_info "---------"
 say_info ""
 say_info "The Azure Functions CLI collects usage data. It is collected by Microsoft and is used to help us improve your experience. You can opt out of telemetry by setting the FUNC_CLI_TELEMETRY_OPTOUT environment variable to '1' or 'true' using your preferred shell."
 
-# --- Side-by-side notice ---
-
-if [[ -n "$EXISTING_FUNC" ]]; then
-    say_info ""
-    say_info "Side-by-side notice"
-    say_info "-------------------"
-    say_info ""
-    say_info "Detected an existing 'func' at ${EXISTING_FUNC}, leaving it as the default."
-    say_info "Use 'func5' to invoke v5."
-fi
-
 # --- Reload shell reminder ---
 
 if [[ "$SKIP_PATH" != true && -n "$UPDATED_PROFILE" ]]; then
@@ -680,6 +631,6 @@ if [[ "$SKIP_PATH" != true && -n "$UPDATED_PROFILE" ]]; then
     say_info "Reload shell"
     say_info "------------"
     say_info ""
-    say_info "To use the func CLI in new terminal sessions, restart your terminal or run:"
+    say_info "To use ${CLI_NAME}, restart your terminal or run:"
     say_info "  source ${UPDATED_PROFILE}"
 fi

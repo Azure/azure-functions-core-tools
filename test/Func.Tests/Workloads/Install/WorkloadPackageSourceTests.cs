@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Discovery;
@@ -15,9 +16,12 @@ namespace Azure.Functions.Cli.Tests.Workloads.Install;
 
 public sealed class WorkloadPackageSourceTests : IDisposable
 {
+    private const string BundlesPackageId = IInstalledBundleWorkloads.BundleWorkloadPackageId;
+
     private readonly IWorkloadCatalog _catalog = Substitute.For<IWorkloadCatalog>();
     private readonly IWorkloadPackageInspector _packageInspector = Substitute.For<IWorkloadPackageInspector>();
     private readonly string _root = Directory.CreateTempSubdirectory("workload-source-").FullName;
+    private Func<NuGetVersion, bool>? _channelFilter;
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
@@ -117,6 +121,56 @@ public sealed class WorkloadPackageSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task ResolveAsync_AliasSharedWithThirdParty_ResolvesFirstPartyPackage()
+    {
+        const string alias = "bundles";
+        const string firstParty = "Azure.Functions.Cli.Workloads.Bundles";
+        _catalog.SearchAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .Returns(
+            [
+                SearchResult("Contoso.Bundles", alias, "workload"),
+                SearchResult(firstParty, alias, "rid-pointer"),
+                SearchResult($"{firstParty}.win-x64", alias, "content") with { Rid = "win-x64" },
+            ]);
+
+        ResolvedPackage resolved = await NewSource().ResolveAsync(
+            alias, version: null, source: null, includePrerelease: null, exact: false, TestContext.Current.CancellationToken);
+
+        resolved.PackageId.Should().Be(firstParty);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_AliasSharedByFirstPartyPackages_Throws()
+    {
+        const string alias = "bundles";
+        _catalog.SearchAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .Returns(
+            [
+                SearchResult("Contoso.Bundles", alias, "workload"),
+                SearchResult("Azure.Functions.Cli.Workloads.One", alias, "workload"),
+                SearchResult("azure.functions.cli.workloads.two", alias, "workload"),
+            ]);
+
+        Func<Task> act = () => NewSource().ResolveAsync(alias, version: null, source: null, includePrerelease: null, exact: false);
+
+        (await act.Should().ThrowExactlyAsync<AmbiguousPackageMatchException>()
+            .WithMessage("*Azure.Functions.Cli.Workloads.One*azure.functions.cli.workloads.two*"))
+            .Which.Message.Should().NotContain("Contoso.Bundles");
+    }
+
+    [Fact]
+    public async Task ResolveAsync_SingleThirdPartyAlias_ResolvesIt()
+    {
+        _catalog.SearchAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .Returns([SearchResult("Contoso.DevKit", "devkit", "workload")]);
+
+        ResolvedPackage resolved = await NewSource().ResolveAsync(
+            "devkit", version: null, source: null, includePrerelease: null, exact: false, TestContext.Current.CancellationToken);
+
+        resolved.PackageId.Should().Be("Contoso.DevKit");
+    }
+
+    [Fact]
     public async Task ResolveAsync_MissingStableVersion_SuggestsPrerelease()
     {
         _catalog.ResolveLatestVersionAsync(
@@ -145,6 +199,54 @@ public sealed class WorkloadPackageSourceTests : IDisposable
                 cancellationToken: TestContext.Current.CancellationToken);
 
         resolved.Should().BeSameAs(expected);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_BundlesWithoutVersion_ResolvesStableChannel()
+    {
+        ResolvedPackage stable = Package(BundlesPackageId, "4.39.1");
+        StubChannelResolution(BundlesPackageId, source: null, stable);
+
+        ResolvedPackage resolved = await NewSource(includePrerelease: true).ResolveAsync(
+            BundlesPackageId, version: null, source: null, includePrerelease: null, exact: true, TestContext.Current.CancellationToken);
+
+        resolved.Should().BeSameAs(stable);
+        _channelFilter!(NuGetVersion.Parse("4.50.0-preview.1")).Should().BeFalse();
+        _channelFilter(NuGetVersion.Parse("4.39.1-ci.1")).Should().BeTrue();
+        await _catalog.DidNotReceive().ResolveLatestVersionAsync(
+            Arg.Any<string>(), Arg.Any<bool?>(), Arg.Any<NuGetVersion?>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ResolveAsync_BundlesAliasWithoutVersion_ResolvesStableChannelOnAliasSource()
+    {
+        const string feed = "https://example.test/v3/index.json";
+        _catalog.SearchAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .Returns([SearchResult(BundlesPackageId, "bundles", "content") with { LatestVersion = NuGetVersion.Parse("4.50.0-preview.1") }]);
+        ResolvedPackage stable = Package(BundlesPackageId, "4.39.1");
+        StubChannelResolution(BundlesPackageId, feed, stable);
+
+        ResolvedPackage resolved = await NewSource(includePrerelease: true).ResolveAsync(
+            "bundles", version: null, source: null, includePrerelease: null, exact: false, TestContext.Current.CancellationToken);
+
+        resolved.Should().BeSameAs(stable);
+        _channelFilter!(NuGetVersion.Parse("4.50.0-preview.1")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ResolveLatestVersionAsync_InstalledPreviewBundle_StaysOnPreviewWithinMajor()
+    {
+        ResolvedPackage preview = Package(BundlesPackageId, "4.50.0-preview.1");
+        StubChannelResolution(BundlesPackageId, "source", preview);
+
+        ResolvedPackage? resolved = await NewSource().ResolveLatestVersionAsync(
+            BundlesPackageId, includePrerelease: null, NuGetVersion.Parse("4.49.0-preview.1"), allowMajor: false, "source",
+            TestContext.Current.CancellationToken);
+
+        resolved.Should().BeSameAs(preview);
+        _channelFilter!(NuGetVersion.Parse("4.50.0-preview.1")).Should().BeTrue();
+        _channelFilter(NuGetVersion.Parse("4.60.0")).Should().BeFalse();
+        _channelFilter(NuGetVersion.Parse("5.0.0-preview.1")).Should().BeFalse();
     }
 
     [Fact]
@@ -239,6 +341,11 @@ public sealed class WorkloadPackageSourceTests : IDisposable
 
     private WorkloadPackageSource NewSource(bool includePrerelease = false)
         => new(_catalog, _packageInspector, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }));
+
+    private void StubChannelResolution(string packageId, string? source, ResolvedPackage result)
+        => _catalog.ResolveLatestVersionOnChannelAsync(
+                packageId, Arg.Do<Func<NuGetVersion, bool>>(filter => _channelFilter = filter), null, source, Arg.Any<CancellationToken>())
+            .Returns(result);
 
     private static ResolvedPackage Package(string packageId, string version)
         => new(packageId, NuGetVersion.Parse(version), new PackageSource("https://example.test/v3/index.json"));

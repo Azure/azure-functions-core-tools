@@ -3,6 +3,7 @@
 
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
@@ -826,15 +827,19 @@ public class StartInitializationTests : IDisposable
     }
 
     [Fact]
-    public async Task PlainRenderer_EmitsInitializationLogRecords()
+    public async Task PlainRenderer_MarksWarningsAndPreservesInfoOutput()
     {
         var interaction = new TestInteractionService();
         var renderer = new PlainStartInitializationRenderer(interaction);
-        var logEvent = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "npm output", FunctionsReportSeverity.Info);
+        var info = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "npm output", FunctionsReportSeverity.Info);
+        var warning = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "using fallback", FunctionsReportSeverity.Warning);
 
-        await renderer.OnEventAsync(logEvent, CancellationToken.None);
+        await renderer.OnEventAsync(info, CancellationToken.None);
+        await renderer.OnEventAsync(warning, CancellationToken.None);
 
-        interaction.Lines.Should().Contain("[init] prepare  npm output");
+        interaction.Lines.Should().Equal(
+            "[init] prepare  npm output",
+            "[init] prepare  [warn] using fallback");
     }
 
     [Fact]
@@ -1040,26 +1045,26 @@ public class StartInitializationTests : IDisposable
     [Fact]
     public async Task CompactRenderer_TruncatesLongLogLinesToWidth()
     {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         using var writer = new ThreadSafeStringWriter();
         IAnsiConsole console = CreateInteractiveConsole(writer);
         string longLine = new('x', console.Profile.Width * 2);
-        var renderer = new CompactStartInitializationRenderer(new TestInteractionService(), "5.0.0-test", console);
+        string longWarning = new('w', console.Profile.Width * 2);
+        await using var renderer = new CompactStartInitializationRenderer(new TestInteractionService(), "5.0.0-test", console);
         var step = new StartInitializationStep("prepare", "Prepare project", DisplayKind: StartInitializationDisplayKind.Progress);
 
-        await renderer.OnEventAsync(new StartInitializationStartedEvent(DateTimeOffset.UnixEpoch, "none"), CancellationToken.None);
-        await renderer.OnEventAsync(new StartInitializationStepStartedEvent(DateTimeOffset.UnixEpoch, step), CancellationToken.None);
-        await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", longLine, FunctionsReportSeverity.Info), CancellationToken.None);
+        await renderer.OnEventAsync(new StartInitializationStartedEvent(DateTimeOffset.UnixEpoch, "none"), cancellationToken);
+        await renderer.OnEventAsync(new StartInitializationStepStartedEvent(DateTimeOffset.UnixEpoch, step), cancellationToken);
+        await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", longLine, FunctionsReportSeverity.Info), cancellationToken);
+        await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", longWarning, FunctionsReportSeverity.Warning), cancellationToken);
+        string frame = await WaitForFrameAsync(writer, frame => frame.Contains("2 lines", StringComparison.Ordinal));
 
         string ellipsis = console.Profile.Capabilities.Unicode ? "\u2026" : "...";
-        await WaitForOutputAsync(writer, output => output.Contains(ellipsis, StringComparison.Ordinal));
-
-        await renderer.DisposeAsync();
-
-        string output = writer.ToString();
-
-        // No single rendered line should reach the untruncated length, so the full run never appears.
-        output.Should().NotContain(longLine);
-        output.Should().Contain(ellipsis);
+        string[] rows = StripAnsiStyles(frame).Split('\n');
+        string infoRow = rows.Should().ContainSingle(row => row.Contains("xxx", StringComparison.Ordinal)).Subject;
+        string warningRow = rows.Should().ContainSingle(row => row.Contains("[warn] www", StringComparison.Ordinal)).Subject;
+        infoRow.TrimEnd().Should().EndWith(ellipsis).And.HaveLength(console.Profile.Width);
+        warningRow.TrimEnd().Should().EndWith(ellipsis).And.HaveLength(console.Profile.Width);
     }
 
     [Fact]
@@ -1085,6 +1090,48 @@ public class StartInitializationTests : IDisposable
         output.Should().Contain("error tail");
         output.Should().Contain("1 line");
         output.Should().NotContain("1 lines");
+    }
+
+    [Fact]
+    public async Task CompactRenderer_RetainsWarningsFromCompletedStepsWhenLaterStepFails()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        using var writer = new ThreadSafeStringWriter();
+        IAnsiConsole console = CreateInteractiveConsole(writer);
+        await using var renderer = new CompactStartInitializationRenderer(new TestInteractionService(), "5.0.0-test", console);
+        var prepareStep = new StartInitializationStep("prepare", "Prepare project", DisplayKind: StartInitializationDisplayKind.Progress);
+        var hostStep = new StartInitializationStep("host", "Start host", DisplayKind: StartInitializationDisplayKind.Progress);
+        var prepareWarning = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "using fallback", FunctionsReportSeverity.Warning);
+        var hostWarning = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "host", "ignoring optional dependency", FunctionsReportSeverity.Warning);
+
+        await renderer.OnEventAsync(new StartInitializationStartedEvent(DateTimeOffset.UnixEpoch, "none"), cancellationToken);
+        await renderer.OnEventAsync(new StartInitializationStepStartedEvent(DateTimeOffset.UnixEpoch, prepareStep), cancellationToken);
+        await renderer.OnEventAsync(prepareWarning, cancellationToken);
+        string warningFrame = await WaitForFrameAsync(writer, frame => frame.Contains("1 line", StringComparison.Ordinal));
+        StripAnsiStyles(warningFrame).Should().Contain("[warn] using fallback");
+
+        for (int i = 0; i < 12; i++)
+        {
+            await renderer.OnEventAsync(new StartInitializationLogEvent(
+                DateTimeOffset.UnixEpoch,
+                "prepare",
+                $"entry {i:00}",
+                FunctionsReportSeverity.Info), cancellationToken);
+        }
+
+        await renderer.OnEventAsync(new StartInitializationStepCompletedEvent(DateTimeOffset.UnixEpoch, "prepare", "ready"), cancellationToken);
+        await renderer.OnEventAsync(new StartInitializationStepStartedEvent(DateTimeOffset.UnixEpoch, hostStep), cancellationToken);
+        await renderer.OnEventAsync(hostWarning, cancellationToken);
+        await renderer.OnEventAsync(new StartInitializationStepFailedEvent(DateTimeOffset.UnixEpoch, "host", "host launch failed"), cancellationToken);
+        await renderer.DisposeAsync();
+
+        string finalOutput = StripAnsiStyles(GetOutputAfterLastCursorRestore(writer.ToString()));
+        finalOutput.Should().Contain("host launch failed").And.NotContain("entry ");
+        finalOutput.Should().Contain("Startup warnings");
+        finalOutput.Should().Contain("[warn] prepare: using fallback").And.Contain("[warn] host: ignoring optional dependency");
+        string[] finalRows = finalOutput.Split('\n');
+        finalRows.Should().ContainSingle(row => row.Contains("using fallback", StringComparison.Ordinal));
+        finalRows.Should().ContainSingle(row => row.Contains("ignoring optional dependency", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1292,6 +1339,8 @@ public class StartInitializationTests : IDisposable
         return liveDisplayEnd < 0 ? string.Empty : output[(liveDisplayEnd + cursorRestore.Length)..];
     }
 
+    private static string StripAnsiStyles(string output) => Regex.Replace(output, @"\x1b\[[0-9;]*m", string.Empty);
+
     private static async Task<string> WaitForFrameAsync(StringWriter writer, Func<string, bool> predicate)
     {
         // Return the matching snapshot: a second read could observe a partially written redraw.
@@ -1365,6 +1414,7 @@ public class StartInitializationTests : IDisposable
             hostProcessRunner,
             new ProcessEnvironment(),
             azuriteOrchestrator ?? CreateDisabledAzuriteOrchestrator(),
+            Substitute.For<IHostSecretsDirectory>(),
             NullLoggerFactory.Instance);
     }
 
@@ -1532,7 +1582,7 @@ public class StartInitializationTests : IDisposable
         string packageId = $"Azure.Functions.Cli.Workloads.Workers.{runtime}";
         return FunctionsWorkerResolutionFailures.NotInstalled(
             workerId,
-            $"No installed Azure Functions worker was found for '{runtime}'. Run 'func workload install {packageId} --exact' to install it.");
+            $"No installed Azure Functions worker was found for '{runtime}'. Run 'azfunc workload install {packageId} --exact' to install it.");
     }
 
     private static ProjectResolutionResult CreateWorkerNotResolvedResult(FunctionsWorkerResolutionFailure workerFailure)

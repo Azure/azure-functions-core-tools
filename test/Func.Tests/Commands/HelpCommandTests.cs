@@ -31,7 +31,7 @@ public class HelpCommandTests
 
         exitCode.Should().Be(0);
         _interaction.AllOutput.Should().Contain("Azure Functions CLI");
-        _interaction.AllOutput.Should().Contain("Usage");
+        _interaction.AllOutput.Should().Contain("Usage").And.Contain("azfunc <command> [path] [options]");
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public class HelpCommandTests
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().ContainSingle()
-            .Which.Should().Be($"ERROR: Unknown command: '{commandPath}'. Run 'func help' for available commands.");
+            .Which.Should().Be($"ERROR: Unknown command: '{commandPath}'. Run 'azfunc help' for available commands.");
     }
 
     [Theory]
@@ -164,7 +164,7 @@ public class HelpCommandTests
         exitCode.Should().Be(1);
         result.Errors.Should().Contain(parseError => parseError.Message.Contains("Unrecognized option", StringComparison.Ordinal));
         error.ToString().Should().Contain($"Unrecognized option '{option.Split(' ')[0]}'").And.NotContain("Unknown command");
-        _interaction.AllOutput.Should().NotContain($"TITLE: func {commandPath}").And.NotContain("Unknown command");
+        _interaction.AllOutput.Should().NotContain($"TITLE: azfunc {commandPath}").And.NotContain("Unknown command");
         targetExecuted.Should().BeFalse();
     }
 
@@ -181,7 +181,7 @@ public class HelpCommandTests
         result.Errors.Should().BeEmpty();
         result.GetValue(_rootCommand.VerboseOption).Should().BeTrue();
         exitCode.Should().Be(0);
-        _interaction.AllOutput.Should().Contain("TITLE: func workload install");
+        _interaction.AllOutput.Should().Contain("TITLE: azfunc workload install");
     }
 
     [Theory]
@@ -211,7 +211,7 @@ public class HelpCommandTests
 
         exitCode.Should().Be(0);
         executed.Should().BeFalse();
-        _interaction.AllOutput.Should().Contain("TITLE: func cloud deployment create")
+        _interaction.AllOutput.Should().Contain("TITLE: azfunc cloud deployment create")
             .And.Contain("Create a deployment.").And.Contain("<name>");
     }
 
@@ -226,14 +226,14 @@ public class HelpCommandTests
         _helpCommand.RenderCommandHelp(installCommand);
 
         var output = _interaction.AllOutput;
-        output.Should().Contain("func workload install");
-        output.Should().NotContain("func install ");
+        output.Should().Contain("azfunc workload install");
+        output.Should().NotContain("azfunc install ");
     }
 
     [Theory]
-    [InlineData("init --help")]
-    [InlineData("init -h")]
-    [InlineData("help init")]
+    [InlineData("new app --help")]
+    [InlineData("new app -h")]
+    [InlineData("help new app")]
     public async Task InitHelp_ListsInstalledStacksWithoutLegacyOptions(string commandLine)
     {
         var provider = TestParser.BuildServiceProviderWith(_interaction, services =>
@@ -250,10 +250,10 @@ public class HelpCommandTests
         GetHelpSection("Options").Should().Contain("--stack").And.Contain("first, second")
             .And.Contain("--output").And.Contain("-o")
             .And.NotContain("--no-bundles").And.NotContain("--bundles-channel");
-        _interaction.AllOutput.Should().Contain("func init [template-name]")
-            .And.Contain("<template-name>").And.NotContain("func init [path]");
-        _interaction.AllOutput.Should().Contain("func templates list").And.Contain("Short names")
-            .And.Contain("func workload search --stack");
+        _interaction.AllOutput.Should().Contain("azfunc new app")
+            .And.Contain("azfunc new <template>").And.NotContain("[template-name]");
+        _interaction.AllOutput.Should().Contain("azfunc new list").And.Contain("Short names")
+            .And.Contain("azfunc workload search --stack");
         _interaction.AllOutput.Should().NotContain("RULE: First stack").And.NotContain("RULE: Second stack");
     }
 
@@ -268,7 +268,7 @@ public class HelpCommandTests
             services.AddSingleton<IProjectStack>(new TestProjectStack(stackId, displayName, languages: [new(stackId, displayName)])));
         var root = Parser.CreateCommand(provider);
 
-        var exitCode = await root.Parse("init --help").InvokeAsync(
+        var exitCode = await root.Parse("new app --help").InvokeAsync(
             cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
@@ -283,16 +283,16 @@ public class HelpCommandTests
     [InlineData("help run")]
     public async Task RunHelp_GroupsStackOptionsAlphabeticallyAndKeepsBuiltInAndSharedOptionsGeneral(string commandLine)
     {
-        var dotnet = CreateStartContributor("dotnet", ".NET", registry =>
+        var dotnet = CreateStartContributor("dotnet", ".NET",
         [
-            registry.GetOrAdd(new Option<bool>("--first-only")),
-            registry.GetOrAdd(new Option<int?>("--port")),
-            registry.GetOrAdd(new Option<bool>("--shared")),
+            new FuncCommandOption<bool>("--first-only", null, "First"),
+            new FuncCommandOption<int?>("--port", null, "Port"),
+            new FuncCommandOption<bool>("--shared", null, "Shared"),
         ]);
-        var node = CreateStartContributor("node", "Node.js", registry =>
+        var node = CreateStartContributor("node", "Node.js",
         [
-            registry.GetOrAdd(new Option<bool>("--second-only")),
-            registry.GetOrAdd(new Option<bool>("--shared")),
+            new FuncCommandOption<bool>("--second-only", null, "Second"),
+            new FuncCommandOption<bool>("--shared", null, "Shared"),
         ]);
         var provider = TestParser.BuildServiceProviderWith(_interaction, services =>
         {
@@ -316,7 +316,6 @@ public class HelpCommandTests
     }
 
     [Theory]
-    [InlineData("init")]
     [InlineData("run")]
     [InlineData("new")]
     public void RenderCommandHelp_WithoutStackOptions_OnlyShowsGeneralOptions(string commandName)
@@ -343,13 +342,11 @@ public class HelpCommandTests
         .Skip(1)
         .TakeWhile(line => !line.StartsWith("RULE: ", StringComparison.Ordinal)));
 
-    private static IStartHostOptionContributor CreateStartContributor(
-        string stack, string displayName, Func<StartOptionRegistry, IReadOnlyList<Option>> options)
+    private static IStartHostOptionContributor CreateStartContributor(string stack, string displayName, IReadOnlyList<FuncCommandOption> options)
     {
         var contributor = Substitute.For<IStartHostOptionContributor>();
         contributor.Stack.Returns(new TestProjectStack(stack, displayName));
-        contributor.GetStartOptions(Arg.Any<StartOptionRegistry>())
-            .Returns(call => options(call.Arg<StartOptionRegistry>()));
+        contributor.Options.Returns(options);
         return contributor;
     }
 
@@ -398,7 +395,7 @@ public class HelpCommandTests
 
         IReadOnlyList<string> violations = validator.FindViolations(root);
 
-        violations.Should().ContainSingle().Subject.Should().Be("func internal: command");
+        violations.Should().ContainSingle().Subject.Should().Be("azfunc internal: command");
     }
 
     [Fact]
@@ -412,7 +409,7 @@ public class HelpCommandTests
 
         IReadOnlyList<string> violations = validator.FindViolations(root);
 
-        violations.Should().ContainSingle().Subject.Should().Be("func deploy --force: option");
+        violations.Should().ContainSingle().Subject.Should().Be("azfunc deploy --force: option");
     }
 
     [Fact]
@@ -426,7 +423,7 @@ public class HelpCommandTests
 
         IReadOnlyList<string> violations = validator.FindViolations(root);
 
-        violations.Should().ContainSingle().Subject.Should().Be("func deploy <target>: argument");
+        violations.Should().ContainSingle().Subject.Should().Be("azfunc deploy <target>: argument");
     }
 
     [Fact]
@@ -440,6 +437,6 @@ public class HelpCommandTests
 
         IReadOnlyList<string> violations = validator.FindViolations(root);
 
-        violations.Should().ContainSingle().Subject.Should().Be("func deploy --force: option");
+        violations.Should().ContainSingle().Subject.Should().Be("azfunc deploy --force: option");
     }
 }

@@ -57,7 +57,7 @@ try {
     dotnet tool restore --tool-manifest (Join-Path $PSScriptRoot '.config/dotnet-tools.json') `
         --configfile (Join-Path $repo 'NuGet.Config')
 
-    $executable = Join-Path $cliDirectory $(if ($IsWindows) { 'func.exe' } else { 'func' })
+    $executable = Join-Path $cliDirectory $(if ($IsWindows) { 'azfunc.exe' } else { 'azfunc' })
     $harnessName = 'Azure.Functions.Cli.Performance.EndToEnd'
     if ($IsWindows) {
         $harnessName += '.exe'

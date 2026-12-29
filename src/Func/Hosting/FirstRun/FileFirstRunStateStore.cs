@@ -8,7 +8,7 @@ namespace Azure.Functions.Cli.Hosting.FirstRun;
 
 /// <summary>
 /// File-backed first-run marker stored alongside other CLI state in the
-/// func home directory. Also treats the presence of any installed workload
+/// CLI home directory. Also treats the presence of any installed workload
 /// as "not first run", so users who already set up the CLI in a previous
 /// session don't see the prompt again even when the marker is missing.
 /// </summary>

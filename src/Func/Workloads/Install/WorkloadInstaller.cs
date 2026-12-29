@@ -64,6 +64,22 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         return await InstallResolvedAsync(resolved, force, progress, allowUntrusted, requiredStack, cancellationToken);
     }
 
+    public async Task EnsureCatalogTargetAvailableAsync(ResolvedPackage target, bool allowUntrusted, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+
+        using TemporaryWorkloadPackageFile download = await _packageSource.DownloadAsync(target, cancellationToken: cancellationToken);
+        using WorkloadPackageSnapshot snapshot = await _packageTrust.AcquireAsync(download.Path, allowUntrusted, cancellationToken);
+        InspectedWorkloadPackage package = await _packageInspector.InspectAsync(snapshot.Path, cancellationToken);
+        ValidateResolvedIdentity(target, package.Identity);
+
+        if (package.Role == WorkloadPackageRole.Pointer)
+        {
+            WorkloadPointerSelection selection = _ridPackageSelector.SelectImplementation(package);
+            await _packageSource.ResolveImplementationAsync(package, selection, target.Source.Source, cancellationToken);
+        }
+    }
+
     public async Task<string?> FindNewerVersionAsync(string packageId, NuGetVersion version, string? source,
         bool? includePrerelease, CancellationToken cancellationToken = default)
     {
@@ -160,6 +176,15 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
 
         return await _deploymentService.UninstallAsync(packageId, version, ownership, cancellationToken);
+    }
+
+    public Task<bool> UninstallIfSupersededAsync(string packageId, string version, WorkloadOwnershipKind ownership,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(version);
+
+        return _deploymentService.UninstallIfSupersededAsync(packageId, version, ownership, cancellationToken);
     }
 
     private async Task<WorkloadUpdateResult> UpdateExplicitAsync(string packageId, NuGetVersion? targetInstalledVersion, string? source,

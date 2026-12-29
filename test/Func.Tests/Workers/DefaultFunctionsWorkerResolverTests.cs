@@ -127,7 +127,7 @@ public class DefaultFunctionsWorkerResolverTests
         FunctionsWorkerResolutionFailure.NotInstalled failure =
             notResolved.Failure.Should().BeOfType<FunctionsWorkerResolutionFailure.NotInstalled>().Subject;
         failure.WorkerId.Value.Should().Be("ruby");
-        failure.Message.Should().Contain("func workload install Azure.Functions.Cli.Workloads.Workers.ruby --exact");
+        failure.Message.Should().Contain("azfunc workload install Azure.Functions.Cli.Workloads.Workers.ruby --exact");
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public class DefaultFunctionsWorkerResolverTests
             notResolved.Failure.Should().BeOfType<FunctionsWorkerResolutionFailure.MissingCompatibleVersion>().Subject;
         failure.WorkerId.Value.Should().Be("node");
         failure.VersionConstraint.Should().BeNull();
-        failure.Message.Should().Contain("func workload install Azure.Functions.Cli.Workloads.Workers.node --exact --force");
+        failure.Message.Should().Contain("azfunc workload install Azure.Functions.Cli.Workloads.Workers.node --exact --force");
         _fileSystem.DidNotReceive().FileExists(Arg.Any<string>());
     }
 
@@ -203,7 +203,7 @@ public class DefaultFunctionsWorkerResolverTests
         FunctionsWorkerResolutionFailure.MissingCompatibleVersion failure =
             notResolved.Failure.Should().BeOfType<FunctionsWorkerResolutionFailure.MissingCompatibleVersion>().Subject;
         failure.VersionConstraint.Should().Be("[3.13.0]");
-        failure.Message.Should().Contain("func workload install Azure.Functions.Cli.Workloads.Workers.node --exact");
+        failure.Message.Should().Contain("azfunc workload install Azure.Functions.Cli.Workloads.Workers.node --exact");
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public class DefaultFunctionsWorkerResolverTests
         failure.PackageId.Should().Be(PythonWorkerPackageId);
         failure.PackageVersion.Should().Be("4.43.0");
         failure.WorkerConfigPath.Should().Be(workerConfigPath);
-        failure.Message.Should().Contain("func workload install Azure.Functions.Cli.Workloads.Workers.python --exact --force");
+        failure.Message.Should().Contain("azfunc workload install Azure.Functions.Cli.Workloads.Workers.python --exact --force");
     }
 
     [Fact]

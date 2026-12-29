@@ -14,4 +14,9 @@
     <PackageReference Include="Microsoft.Build.Utilities.Core" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="$(EngRoot)build/Workloads/Workload.Pack.targets"
+          Link="Workload.Pack.targets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

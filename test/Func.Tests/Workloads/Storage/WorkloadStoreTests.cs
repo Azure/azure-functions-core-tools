@@ -648,6 +648,48 @@ public class WorkloadStoreTests : IDisposable
         actual.Kind.Should().Be(WorkloadKind.RidPointer);
     }
 
+    [Fact]
+    public async Task ConcurrentChangesFromSeparateStores_KeepEveryUpdate()
+    {
+        const int writers = 16;
+        await Task.WhenAll(Enumerable.Range(0, writers).Select(index => Task.Run(
+            () => new WorkloadStore(_paths).SaveWorkloadAsync(NewEntry($"pkg{index}", "1.0.0"), TestContext.Current.CancellationToken),
+            TestContext.Current.CancellationToken)));
+
+        IReadOnlyList<WorkloadEntry> entries = await _store.GetWorkloadsAsync(TestContext.Current.CancellationToken);
+
+        entries.Select(entry => entry.PackageId).Should().BeEquivalentTo(Enumerable.Range(0, writers).Select(index => $"pkg{index}"));
+    }
+
+    [Fact]
+    public async Task SaveWorkloadAsync_ReaderBrieflyHoldsRegistry_RetriesReplace()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows refuses to replace a file another handle has open.");
+        await _store.SaveWorkloadAsync(NewEntry("pkg", "1.0.0"), TestContext.Current.CancellationToken);
+        FileStream reader = new(_paths.WorkloadRegistryPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        TaskCompletionSource replaceAttempted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WorkloadStore store = new SignalingSerializeStore(_paths, replaceAttempted);
+
+        Task save = store.SaveWorkloadAsync(NewEntry("pkg", "2.0.0"), TestContext.Current.CancellationToken);
+        await replaceAttempted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
+        save.IsCompleted.Should().BeFalse("the replace must wait while a reader holds the registry");
+        await reader.DisposeAsync();
+        await save.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        (await _store.GetWorkloadsAsync(TestContext.Current.CancellationToken))
+            .Select(entry => entry.PackageVersion).Should().BeEquivalentTo(["1.0.0", "2.0.0"]);
+    }
+
+    private sealed class SignalingSerializeStore(IWorkloadPaths paths, TaskCompletionSource serialized) : WorkloadStore(paths)
+    {
+        internal override async Task SerializeAsync(Stream stream, WorkloadRegistry registry, CancellationToken cancellationToken)
+        {
+            await base.SerializeAsync(stream, registry, cancellationToken);
+            serialized.TrySetResult();
+        }
+    }
+
     private static WorkloadEntry NewEntry(string packageId, string version, string entryAssembly = "x.dll")
         => new()
         {

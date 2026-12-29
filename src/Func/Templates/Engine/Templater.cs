@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Runtime.CompilerServices;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Templates.Packages;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
@@ -17,12 +18,13 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Templates.Engine;
 
 /// <summary>
-/// Command-scoped entry point for discovering templates installed in the func template engine.
+/// Command-scoped entry point for discovering templates installed in the CLI template engine.
 /// </summary>
 internal sealed class Templater : IDisposable
 {
     private readonly EngineEnvironmentSettings _settings;
     private readonly TemplatePackageManager _packageManager;
+    private readonly TemplateNuGetInstallerFactory? _templateInstallerFactory;
     private bool _disposed;
 
     /// <summary>
@@ -42,6 +44,9 @@ internal sealed class Templater : IDisposable
         ArgumentNullException.ThrowIfNull(fileSystem);
 
         Context = context;
+        _templateInstallerFactory = components.Select(component => component.Instance)
+            .OfType<TemplateNuGetInstallerFactory>()
+            .SingleOrDefault();
         _settings = new(
             new FuncTemplateEngineHost(context, components, fileSystem),
             settingsLocation: settingsLocation,
@@ -61,7 +66,7 @@ internal sealed class Templater : IDisposable
     }
 
     /// <summary>
-    /// Lists the templates installed in the func template engine.
+    /// Lists the templates installed in the CLI template engine.
     /// </summary>
     /// <exception cref="System.Text.Json.JsonException">A template's host configuration is invalid.</exception>
     /// <exception cref="IOException">A template source or host configuration could not be read.</exception>
@@ -184,43 +189,57 @@ internal sealed class Templater : IDisposable
     public Task<TemplateResolutionResult> ListItemTemplatesAsync(string language, CancellationToken cancellationToken = default)
         => ListTemplatesAsync("item", language, cancellationToken);
 
-    // For mismatch diagnostics only: check installed metadata without loading host data or applying project constraints.
-    internal async Task<ITemplateInfo?> FindInstalledTemplateAsync(
-        string type, string reference, CancellationToken cancellationToken)
+    /// <summary>
+    /// Matches an exact identity, name, or short name across template types without loading host configuration,
+    /// narrowed to <paramref name="language"/> when one is given.
+    /// </summary>
+    internal async Task<IReadOnlyList<ITemplateMatchInfo>> ListAsync(string name, string? language, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        IReadOnlyList<ITemplateInfo> templates = await _packageManager.GetTemplatesAsync(cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-        IEnumerable<ITemplateInfo> candidates = templates.Where(template =>
-            string.Equals(template.TagsCollection.GetValueOrDefault("type"), type, StringComparison.OrdinalIgnoreCase));
-        return candidates.FirstOrDefault(template => string.Equals(template.Identity, reference, StringComparison.OrdinalIgnoreCase))
-            ?? candidates.FirstOrDefault(template => template.ShortNameList.Contains(reference, StringComparer.OrdinalIgnoreCase));
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        string reference = name.Trim();
+        Func<ITemplateInfo, MatchInfo?> matchReference = CreateReferenceFilter(reference);
+        Func<ITemplateInfo, MatchInfo?>[] filters = string.IsNullOrWhiteSpace(language)
+            ? [matchReference]
+            : [matchReference, WellKnownSearchFilters.LanguageFilter(language)];
+
+        return await _packageManager.GetTemplatesAsync(
+            match => WellKnownSearchFilters.MatchesAllCriteria(match)
+                && match.MatchDisposition.All(disposition => disposition.Kind == MatchKind.Exact),
+            filters,
+            cancellationToken);
     }
 
-    /// <summary>
-    /// Matches an exact item identity first, falling back to exact short names in the same language.
-    /// </summary>
-    public async Task<TemplateResolutionResult> MatchItemTemplatesAsync(
-        string language, string reference, CancellationToken cancellationToken)
+    internal static bool MatchesReference(ITemplateInfo template, string reference)
+        => CreateReferenceFilter(reference)(template)?.Kind == MatchKind.Exact;
+
+    private static Func<ITemplateInfo, MatchInfo?> CreateReferenceFilter(string reference)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reference);
-        TemplateResolutionResult matches = await ListTemplatesAsync("item", language, cancellationToken, IdentityFilter);
-        return matches.Templates.Count != 0
-            ? matches
-            : await ListTemplatesAsync("item", language, cancellationToken, ShortNameFilter);
+        Func<ITemplateInfo, MatchInfo?> matchName = WellKnownSearchFilters.NameFilter(reference);
+        return template =>
+        {
+            if (string.Equals(template.Identity, reference, StringComparison.OrdinalIgnoreCase))
+            {
+                return new(nameof(ITemplateInfo.Identity), reference, MatchKind.Exact);
+            }
 
-        MatchInfo IdentityFilter(ITemplateInfo template) => new(nameof(ITemplateInfo.Identity), reference,
-            string.Equals(template.Identity, reference, StringComparison.OrdinalIgnoreCase)
-                ? MatchKind.Exact : MatchKind.Mismatch);
+            if (string.Equals(template.Name, reference, StringComparison.OrdinalIgnoreCase))
+            {
+                return new(MatchInfo.BuiltIn.Name, reference, MatchKind.Exact);
+            }
 
-        MatchInfo ShortNameFilter(ITemplateInfo template) => new(MatchInfo.BuiltIn.ShortName, reference,
-            template.ShortNameList.Contains(reference, StringComparer.OrdinalIgnoreCase)
-                ? MatchKind.Exact : MatchKind.Mismatch);
+            return matchName(template);
+        };
     }
 
-    private async Task<TemplateResolutionResult> ListTemplatesAsync(
-        string type, string language, CancellationToken cancellationToken,
-        params Func<ITemplateInfo, MatchInfo?>[] filters)
+    internal FuncTemplateInfo CreateTemplateInfo(ITemplateInfo template)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(template);
+        return FuncTemplateInfo.Create(template, _settings);
+    }
+
+    private async Task<TemplateResolutionResult> ListTemplatesAsync(string type, string language, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(language);
@@ -230,7 +249,6 @@ internal sealed class Templater : IDisposable
             [
                 WellKnownSearchFilters.TypeFilter(type),
                 WellKnownSearchFilters.LanguageFilter(language),
-                .. filters
             ],
             cancellationToken);
         return new TemplateResolutionResult(
@@ -247,30 +265,6 @@ internal sealed class Templater : IDisposable
         ArgumentNullException.ThrowIfNull(template);
         using TemplateConstraintManager manager = new(_settings);
         return (await manager.EvaluateConstraintsAsync([template], cancellationToken)).Single().Result;
-    }
-
-    /// <summary>
-    /// Lists project templates with an exact, case-insensitive short name before the language is known.
-    /// </summary>
-    public async Task<TemplateResolutionResult> ListProjectTemplatesByNameAsync(
-        string name, CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        IReadOnlyList<ITemplateMatchInfo> matches = await _packageManager.GetTemplatesAsync(
-            WellKnownSearchFilters.MatchesAllCriteria,
-            [
-                WellKnownSearchFilters.TypeFilter("project"),
-                WellKnownSearchFilters.NameFilter(name),
-            ],
-            cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-        return new TemplateResolutionResult(
-            [.. matches
-                .Where(match => match.MatchDisposition.All(disposition => disposition.Kind == MatchKind.Exact))
-                .Select(match => (FuncTemplateInfo.Create(match.Info, _settings), match))]);
     }
 
     public void Dispose()
@@ -295,7 +289,7 @@ internal sealed class Templater : IDisposable
     /// Installs a resolved NuGet template package, replacing any other installed version and recording its feed.
     /// </summary>
     /// <remarks>
-    /// The engine removes the previous version before downloading the new one, so a failed replacement leaves neither.
+    /// The replacement archive is acquired and verified before the engine removes the previous version.
     /// </remarks>
     /// <exception cref="TemplatePackageException">Installation failed.</exception>
     /// <exception cref="IOException">Access to local template storage failed.</exception>
@@ -307,13 +301,23 @@ internal sealed class Templater : IDisposable
         ArgumentNullException.ThrowIfNull(package);
 
         TemplateNuGetPackage? previous = await FindPackageAsync(package.Id, cancellationToken);
-        if (previous is not null && NuGetVersion.Parse(previous.Version!) == package.Version)
+        if (previous is not null && NuGetVersion.Parse(previous.Version) == package.Version && previous.Exists)
         {
-            if (previous.Exists)
-            {
-                return TemplatePackageInstallResult.AlreadyInstalled;
-            }
+            return TemplatePackageInstallResult.AlreadyInstalled;
+        }
 
+        using PreparedTemplatePackage prepared = await RequireTemplateInstallerFactory()
+            .PreparePackageAsync(package, cancellationToken);
+        return await InstallPreparedPackageAsync(package, previous, prepared, cancellationToken);
+    }
+
+    private async Task<TemplatePackageInstallResult> InstallPreparedPackageAsync(
+        TemplatePackageReference package, TemplateNuGetPackage? previous, PreparedTemplatePackage prepared,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (previous is not null && NuGetVersion.Parse(previous.Version) == package.Version && !previous.Exists)
+        {
             UninstallResult removed = (await previous.ManagedProvider.UninstallAsync([previous], cancellationToken)).Single();
             if (!removed.Success)
             {
@@ -321,9 +325,14 @@ internal sealed class Templater : IDisposable
             }
         }
 
-        InstallRequest request = new(previous?.Identifier ?? package.Id, package.Version.ToNormalizedString(),
-            details: new Dictionary<string, string> { [TemplateNuGetPackage.SourceKey] = package.Source });
+        Dictionary<string, string> details = new()
+        {
+            [TemplateNuGetPackage.SourceKey] = package.Source,
+            [PreparedTemplatePackage.InstallTokenKey] = prepared.Token.ToString("N"),
+        };
+        InstallRequest request = new(previous?.Identifier ?? package.Id, package.Version.ToNormalizedString(), details: details);
         IManagedTemplatePackageProvider provider = _packageManager.GetBuiltInManagedProvider(InstallationScope.Global);
+        cancellationToken.ThrowIfCancellationRequested();
         InstallResult result = (await provider.InstallAsync([request], cancellationToken)).Single();
         if (!result.Success)
         {
@@ -403,8 +412,8 @@ internal sealed class Templater : IDisposable
             catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
             {
                 return new(package.Identifier, package.Version, null,
-                    $"Could not repair the missing package archive. {ex.Message} Run 'func templates install {package.Identifier} " +
-                    $"--version {package.Version} --source \"{package.Source}\"' to recover.", MissingArchive: missingArchive);
+                    $"Could not repair the missing package archive. {ex.Message} Run '{Constants.CliName} new install {package.Identifier} "
+                    + $"--version {package.Version} --source \"{package.Source}\"' to recover.", MissingArchive: missingArchive);
             }
 
             package = await FindPackageAsync(package.Identifier, cancellationToken)
@@ -446,29 +455,43 @@ internal sealed class Templater : IDisposable
             return new(package.Identifier, package.Version, latestVersion, null, MissingArchive: missingArchive);
         }
 
-        string? failure;
+        TemplatePackageReference replacement = new(package.Identifier, NuGetVersion.Parse(latestVersion), package.Source);
+        PreparedTemplatePackage prepared;
         try
         {
-            UpdateResult updated = (await package.ManagedProvider.UpdateAsync(
-                [new UpdateRequest(package, latestVersion)], cancellationToken)).Single();
-            if (updated.Success)
-            {
-                return new(package.Identifier, package.Version, latestVersion, null, repaired, missingArchive);
-            }
-
-            failure = updated.ErrorMessage;
+            prepared = await RequireTemplateInstallerFactory().PreparePackageAsync(replacement, cancellationToken);
         }
         catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
         {
-            failure = ex.Message;
+            return new(package.Identifier, package.Version, null,
+                $"Could not verify replacement: {ex.Message} The installed version {package.Version} remains installed.",
+                repaired, missingArchive);
+        }
+
+        string? failure;
+        using (prepared)
+        {
+            try
+            {
+                await InstallPreparedPackageAsync(replacement, package, prepared, cancellationToken);
+                return new(package.Identifier, package.Version, latestVersion, null, repaired, missingArchive);
+            }
+            catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
+            {
+                failure = ex.Message;
+            }
         }
 
         return new(package.Identifier, package.Version, null,
-            $"{failure} The previous version may have been removed; run 'func templates install {package.Identifier} " +
-            $"--version {package.Version} --source \"{package.Source}\"' to recover.", repaired, missingArchive);
+            $"{failure} The previous version may have been removed; run '{Constants.CliName} new install {package.Identifier} "
+            + $"--version {package.Version} --source \"{package.Source}\"' to recover.", repaired, missingArchive);
     }
 
     private async Task<TemplateNuGetPackage?> FindPackageAsync(string packageId, CancellationToken cancellationToken)
         => (await GetManagedPackagesAsync(cancellationToken)).OfType<TemplateNuGetPackage>()
             .SingleOrDefault(package => string.Equals(package.Identifier, packageId, StringComparison.OrdinalIgnoreCase));
+
+    private TemplateNuGetInstallerFactory RequireTemplateInstallerFactory()
+        => _templateInstallerFactory
+            ?? throw new InvalidOperationException("The template package installer is not registered.");
 }

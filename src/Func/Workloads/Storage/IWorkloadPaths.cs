@@ -10,7 +10,7 @@ namespace Azure.Functions.Cli.Workloads.Storage;
 internal interface IWorkloadPaths
 {
     /// <summary>
-    /// Root directory the func CLI persists workloads under.
+    /// Root directory the Azure Functions CLI persists workloads under.
     /// </summary>
     public string Home { get; }
 

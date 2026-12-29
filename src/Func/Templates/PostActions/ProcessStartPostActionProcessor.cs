@@ -74,7 +74,7 @@ internal sealed class ProcessStartPostActionProcessor(
         catch (Win32Exception exception)
         {
             _interaction.WriteError("Command failed.");
-            _interaction.WriteRawLine(exception.Message);
+            _interaction.WriteRawLine(DiagnosticUrlRedactor.RedactText(exception.Message));
             return false;
         }
 

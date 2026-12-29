@@ -14,18 +14,18 @@ internal sealed record CommandCase(string Name, string[] Arguments, string Outpu
         new("help", ["--help"], @"\A[\s\S]*\bUsage\b[\s\S]*\bCommands\b[\s\S]*\bGlobal\s+Options\b[\s\S]*\z"),
     ];
 
-    internal string DisplayCommand => string.Join(" ", Arguments.Select(FormatArgument).Prepend("func"));
+    internal string DisplayCommand => string.Join(" ", Arguments.Select(FormatArgument).Prepend(BenchmarkEnvironment.CliName));
 
     internal void Validate(int exitCode, string output, string error)
     {
         if (exitCode != ExitCode)
         {
-            throw new InvalidOperationException($"func {Name} exited with {exitCode}, expected {ExitCode}. stderr: {error}");
+            throw new InvalidOperationException($"{DisplayCommand} exited with {exitCode}, expected {ExitCode}. stderr: {error}");
         }
 
         if (!Regex.IsMatch(output, OutputPattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
         {
-            throw new InvalidOperationException($"func {Name} produced unexpected stdout: {output}. stderr: {error}");
+            throw new InvalidOperationException($"{DisplayCommand} produced unexpected stdout: {output}. stderr: {error}");
         }
     }
 

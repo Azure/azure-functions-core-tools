@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 
 namespace Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
@@ -28,13 +29,15 @@ internal sealed class PlainStartInitializationRenderer(IInteractionService inter
                 _interaction.WriteLine(FormatProgress(progress));
                 break;
             case StartInitializationLogEvent log:
-                _interaction.WriteLine($"[init] {log.StepId}  {log.Line}");
+                string severity = log.Severity == FunctionsReportSeverity.Warning ? "[warn] " : string.Empty;
+                _interaction.WriteLine($"[init] {log.StepId}  {severity}{log.Line}");
                 break;
             case StartInitializationStepCompletedEvent completed:
                 _interaction.WriteLine($"[init] {completed.StepId} complete{FormatMessage(completed.Message)}");
                 break;
             case StartInitializationStepFailedEvent failed:
-                _interaction.WriteLine($"[init] {failed.StepId} failed{FormatMessage(failed.Message)}");
+                string? message = failed.Message is null ? null : DiagnosticUrlRedactor.RedactText(failed.Message);
+                _interaction.WriteLine($"[init] {failed.StepId} failed{FormatMessage(message)}");
                 break;
             case StartInitializationCompletedEvent completed:
                 _interaction.WriteLine(

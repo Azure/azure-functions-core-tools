@@ -7,14 +7,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="func" />
+    <InternalsVisibleTo Include="$(_CliAssemblyName)" />
     <InternalsVisibleTo Include="Azure.Functions.Cli.Tests" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
-    <PackageReference Include="System.CommandLine" />
   </ItemGroup>
+
+  <Target Name="GetWorkloadContractVersion" Returns="$([System.Version]::Parse('$(VersionPrefix)').ToString(2))" />
 
 </Project>

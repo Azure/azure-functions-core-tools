@@ -8,7 +8,7 @@ using Azure.Functions.Cli.Projects;
 namespace Azure.Functions.Cli.Commands.Start.Initialization;
 
 /// <summary>
-/// Immutable command options that control <c>func start</c> initialization.
+/// Immutable command options that control <c>azfunc start</c> initialization.
 /// </summary>
 internal sealed record StartCommandOptions(
     WorkingDirectory WorkingDirectory,

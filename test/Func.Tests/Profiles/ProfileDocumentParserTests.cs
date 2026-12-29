@@ -66,7 +66,7 @@ public class ProfileDocumentParserTests
         ProfileConfigurationException ex = FluentActions.Invoking(() => _parser.ParseCustomProfiles(json, Source(ProfileSourceKind.Project))).Should().ThrowExactly<ProfileConfigurationException>().Which;
 
         ex.Message.Should().ContainEquivalentOf("unsupported schema");
-        ex.Message.Should().Contain(ProfileSchemas.CustomProfilesV1);
+        ex.Message.Should().Contain(ProfileSchemas.CustomProfilesV1).And.Contain("Run 'azfunc update'.");
     }
 
     [Fact]

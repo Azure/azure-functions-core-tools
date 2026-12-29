@@ -11,4 +11,5 @@ internal sealed record HostProcessStartContext(
     ContentWorkloadInfo HostWorkload,
     FunctionsProjectHostRunContext HostRunContext,
     StartCommandOptions Options,
+    string SecretsPath,
     IHostOutputInterceptor? OutputInterceptor = null);

@@ -31,7 +31,7 @@ internal sealed class DefaultHostProcessRunner(
         ?? throw new ArgumentNullException(nameof(logger));
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
-    public Task<IHostEventStream> StartAsync(HostProcessStartContext context, CancellationToken cancellationToken)
+    public async Task<IHostEventStream> StartAsync(HostProcessStartContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
@@ -44,23 +44,37 @@ internal sealed class DefaultHostProcessRunner(
                 isUserError: true);
         }
 
+        string executablePath = launchInfo.StartInfo.FileName;
         IHostProcess process = _processFactory.Create(launchInfo.StartInfo);
+        bool started = false;
         try
         {
             process.Start();
+            started = true;
         }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            throw CreateStartFailure(launchInfo, ex);
+            throw CreateStartFailure(executablePath, ex);
+        }
+        finally
+        {
+            if (!started)
+            {
+                await process.DisposeAsync();
+            }
         }
 
-        IHostEventStream stream = new HostProcessEventStream(process, _outputParser, launchInfo, _shutdownTimeout, _timeProvider, context.OutputInterceptor, _logger);
-        return Task.FromResult(stream);
+        return new HostProcessEventStream(process, _outputParser, launchInfo, _shutdownTimeout, _timeProvider, context.OutputInterceptor, _logger);
     }
 
-    private static GracefulException CreateStartFailure(HostProcessLaunchInfo launchInfo, Exception exception)
-        => new(
-            $"Failed to start host process '{launchInfo.StartInfo.FileName}': {exception.Message}",
-            isUserError: true,
-            verboseMessage: exception.ToString());
+    private static GracefulException CreateStartFailure(string executablePath, Exception exception)
+    {
+        string message = $"Failed to start host process '{executablePath}': {exception.Message}";
+        if (OperatingSystem.IsWindows() && executablePath.Length >= WindowsHostExecutableJunctions.MaxPath)
+        {
+            message += " Set FUNC_CLI_WORKLOADS_HOME to a short, writable folder, reinstall the workloads there, and try again.";
+        }
+
+        return new GracefulException(message, isUserError: true, verboseMessage: exception.ToString());
+    }
 }

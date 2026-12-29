@@ -6,7 +6,7 @@ using Semver;
 namespace Azure.Functions.Cli.Update;
 
 /// <summary>
-/// Abstraction over the source of func CLI releases. The production
+/// Abstraction over the source of Azure Functions CLI releases. The production
 /// implementation queries a version manifest on the Azure Functions CDN;
 /// tests substitute it with an in-memory feed.
 /// </summary>

@@ -34,8 +34,8 @@ public class WorkloadPruneCommandTests
 
         exit.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:") && l.Contains("No workloads installed"));
-        await _installer.DidNotReceive().UninstallAsync(
-            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _installer.DidNotReceive().UninstallIfSupersededAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -52,8 +52,8 @@ public class WorkloadPruneCommandTests
 
         exit.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:") && l.Contains("Nothing to prune"));
-        await _installer.DidNotReceive().UninstallAsync(
-            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _installer.DidNotReceive().UninstallIfSupersededAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -65,16 +65,16 @@ public class WorkloadPruneCommandTests
             new WorkloadEntry { PackageId = "Pkg.A", PackageVersion = "2.0.0" },
             new WorkloadEntry { PackageId = "Pkg.A", PackageVersion = "1.5.0" },
         });
-        _installer.UninstallAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        _installer.UninstallIfSupersededAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>())
             .Returns(true);
 
         var cmd = new WorkloadPruneCommand(_interaction, _installer, _store);
         int exit = await InvokeAsync(cmd);
 
         exit.Should().Be(0);
-        await _installer.Received(1).UninstallAsync("Pkg.A", "1.5.0", Arg.Any<CancellationToken>());
-        await _installer.Received(1).UninstallAsync("Pkg.A", "1.0.0", Arg.Any<CancellationToken>());
-        await _installer.DidNotReceive().UninstallAsync("Pkg.A", "2.0.0", Arg.Any<CancellationToken>());
+        await _installer.Received(1).UninstallIfSupersededAsync("Pkg.A", "1.5.0", WorkloadOwnershipKind.Explicit, Arg.Any<CancellationToken>());
+        await _installer.Received(1).UninstallIfSupersededAsync("Pkg.A", "1.0.0", WorkloadOwnershipKind.Explicit, Arg.Any<CancellationToken>());
+        await _installer.DidNotReceive().UninstallIfSupersededAsync("Pkg.A", "2.0.0", WorkloadOwnershipKind.Explicit, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -87,15 +87,15 @@ public class WorkloadPruneCommandTests
             new WorkloadEntry { PackageId = "Pkg.B", PackageVersion = "1.0.0" },
             new WorkloadEntry { PackageId = "Pkg.B", PackageVersion = "2.0.0" },
         });
-        _installer.UninstallAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        _installer.UninstallIfSupersededAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>())
             .Returns(true);
 
         var cmd = new WorkloadPruneCommand(_interaction, _installer, _store);
         int exit = await InvokeAsync(cmd, "Pkg.A");
 
         exit.Should().Be(0);
-        await _installer.Received(1).UninstallAsync("Pkg.A", "1.0.0", Arg.Any<CancellationToken>());
-        await _installer.DidNotReceive().UninstallAsync("Pkg.B", Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _installer.Received(1).UninstallIfSupersededAsync("Pkg.A", "1.0.0", WorkloadOwnershipKind.Explicit, Arg.Any<CancellationToken>());
+        await _installer.DidNotReceive().UninstallIfSupersededAsync("Pkg.B", Arg.Any<string>(), WorkloadOwnershipKind.Explicit, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -106,14 +106,14 @@ public class WorkloadPruneCommandTests
             new WorkloadEntry { PackageId = "Pkg.A", PackageVersion = "1.0.0", Aliases = ["a"] },
             new WorkloadEntry { PackageId = "Pkg.A", PackageVersion = "2.0.0", Aliases = ["a"] },
         });
-        _installer.UninstallAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        _installer.UninstallIfSupersededAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>())
             .Returns(true);
 
         var cmd = new WorkloadPruneCommand(_interaction, _installer, _store);
         int exit = await InvokeAsync(cmd, "a");
 
         exit.Should().Be(0);
-        await _installer.Received(1).UninstallAsync("Pkg.A", "1.0.0", Arg.Any<CancellationToken>());
+        await _installer.Received(1).UninstallIfSupersededAsync("Pkg.A", "1.0.0", WorkloadOwnershipKind.Explicit, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -132,8 +132,8 @@ public class WorkloadPruneCommandTests
         ex.Message.Should().Contain("matches multiple installed workloads");
         ex.Message.Should().Contain("Pkg.A");
         ex.Message.Should().Contain("Pkg.B");
-        await _installer.DidNotReceive().UninstallAsync(
-            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _installer.DidNotReceive().UninstallIfSupersededAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public class WorkloadPruneCommandTests
         ex.Message.Should().Contain("matches multiple installed workloads");
         ex.Message.Should().Contain("Pkg.A");
         ex.Message.Should().Contain("Pkg.B");
-        await _installer.DidNotReceive().UninstallAsync(
+        await _installer.DidNotReceive().UninstallIfSupersededAsync(
             Arg.Any<string>(),
             Arg.Any<string>(),
             WorkloadOwnershipKind.Logical,
@@ -195,8 +195,8 @@ public class WorkloadPruneCommandTests
 
         exit.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:") && l.Contains("'a' is not installed"));
-        await _installer.DidNotReceive().UninstallAsync(
-            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _installer.DidNotReceive().UninstallIfSupersededAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public class WorkloadPruneCommandTests
             LogicalEntry("Pkg.Pointer.win-x64", "1.0.0"),
             LogicalEntry("Pkg.Pointer.win-x64", "2.0.0"),
         ]);
-        _installer.UninstallAsync(
+        _installer.UninstallIfSupersededAsync(
                 Arg.Any<string>(),
                 Arg.Any<string>(),
                 WorkloadOwnershipKind.Logical,
@@ -218,12 +218,12 @@ public class WorkloadPruneCommandTests
         int exit = await InvokeAsync(cmd, "pointer");
 
         exit.Should().Be(0);
-        await _installer.Received(1).UninstallAsync(
+        await _installer.Received(1).UninstallIfSupersededAsync(
             "Pkg.Pointer",
             "1.0.0",
             WorkloadOwnershipKind.Logical,
             Arg.Any<CancellationToken>());
-        await _installer.DidNotReceive().UninstallAsync(
+        await _installer.DidNotReceive().UninstallIfSupersededAsync(
             "Pkg.Pointer",
             "2.0.0",
             WorkloadOwnershipKind.Logical,

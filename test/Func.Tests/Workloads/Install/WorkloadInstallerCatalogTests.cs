@@ -478,6 +478,30 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
             implementationId, NuGetVersion.Parse(version), source.Source, Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnsureCatalogTargetAvailable_MissingImplementationOrRid_ReportsUnavailable(bool pointerMapsCurrentRid)
+    {
+        const string packageId = "example.workload";
+        const string implementationId = "example.workload.win-x64";
+        const string version = "1.0.0";
+        string pointerPath = BuildPointerNupkg(packageId, version, pointerMapsCurrentRid
+            ? """{ "win-x64": "example.workload.win-x64" }"""
+            : """{ "linux-x64": "example.workload.linux-x64" }""");
+        var target = NewResolved(packageId, version);
+        _catalog.DownloadAsync(target, Arg.Any<CancellationToken>()).Returns(_ => File.OpenRead(pointerPath));
+        _catalog.ResolveVersionAsync(implementationId, target.Version, target.Source.Source, Arg.Any<CancellationToken>())
+            .Returns((ResolvedPackage?)null);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+
+        Func<Task> act = () => installer.EnsureCatalogTargetAvailableAsync(target, false, TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowExactlyAsync<WorkloadPackageNotFoundException>()
+            .WithMessage(pointerMapsCurrentRid ? "*example.workload.win-x64*partial publish*" : "*win-x64*linux-x64*");
+        await Store.DidNotReceiveWithAnyArgs().AddOwnershipAsync(default!, default, TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public async Task InstallFromCatalog_PointerWithoutCurrentRidListsSupportedRids()
     {

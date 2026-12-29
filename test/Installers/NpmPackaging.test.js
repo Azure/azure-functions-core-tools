@@ -85,13 +85,21 @@ for (const version of ['  v5.0.0-preview.4  ', '5.0.0']) {
             const archive = path.join(archiveDirectory, archiveName);
             const manifestResult = await run('tar', ['-xOf', archive, 'package/package.json']);
             assert.equal(manifestResult.code, 0, manifestResult.output);
-            assert.deepEqual(JSON.parse(manifestResult.output), {
+            const manifest = JSON.parse(manifestResult.output);
+            assert.deepEqual(manifest, {
                 ...originalManifest, name, version: expectedVersion
+            });
+            assert.deepEqual(manifest.bin, {
+                azfunc: 'lib/main.js',
+                azfun: 'lib/main.js',
+                azurefunctions: 'lib/main.js'
             });
 
             const lockResult = await run('tar', ['-xOf', archive, 'package/npm-shrinkwrap.json']);
             assert.equal(lockResult.code, 0, lockResult.output);
-            assert.deepEqual(JSON.parse(lockResult.output), {
+            const lock = JSON.parse(lockResult.output);
+            assert.deepEqual(lock.packages[''].bin, manifest.bin);
+            assert.deepEqual(lock, {
                 ...originalLock,
                 name,
                 version: expectedVersion,

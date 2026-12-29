@@ -1,0 +1,61 @@
+name: Azure Functions CLI (azfunc) bug or feedback
+description: Report a bug or share feedback about the Azure Functions CLI (azfunc).
+title: "[azfunc] "
+labels: ["v5"]
+body:
+- type: markdown
+  attributes:
+    value: |
+      Remove secrets (connection strings, keys, tokens) before you submit.
+      For Core Tools v4 (`func`), use the [Core Tools bug report](https://github.com/Azure/azure-functions-core-tools/issues/new?template=01-bug-report.yml) instead.
+- id: version
+  type: textarea
+  attributes:
+    label: Version and workloads
+    description: Run `azfunc --verbose` and `azfunc workload list --all-versions`, then paste the output. Also list any `FUNC_CLI_*` environment variables you have set.
+    placeholder: |
+      $ azfunc --verbose
+      ...
+      $ azfunc workload list --all-versions
+      ...
+    render: shell
+  validations:
+    required: true
+- id: shell
+  type: input
+  attributes:
+    label: Shell
+    placeholder: e.g., PowerShell 7.4, zsh, bash
+- id: stack
+  type: textarea
+  attributes:
+    label: Stack
+    description: If applicable, the worker stack and runtime version.
+    placeholder: e.g., node 20.11, python 3.11, dotnet 8.0, go 1.22
+- id: description
+  type: textarea
+  attributes:
+    label: Description
+    placeholder: What happened, or what you'd like to see.
+  validations:
+    required: true
+- id: repro
+  type: textarea
+  attributes:
+    label: Steps to reproduce
+    description: For bugs, include the exact commands you ran.
+    placeholder: Steps to reproduce, including the exact commands run.
+- id: expected
+  type: textarea
+  attributes:
+    label: Expected behavior
+    placeholder: What you expected to happen.
+- id: actual
+  type: textarea
+  attributes:
+    label: Actual behavior
+    description: Actual behavior and the full command output. For bugs, re-run with `--verbose` to include stack traces, and set `NO_COLOR=1` for plain text.
+    placeholder: |
+      $ azfunc ... --verbose
+      ...
+    render: shell

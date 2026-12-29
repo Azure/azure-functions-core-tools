@@ -21,7 +21,15 @@ public sealed partial class InMemoryFileSystem
 
         public bool Exists => _fileSystem._inner.File.Exists(FullName);
 
-        public DateTime LastWriteTimeUtc => _fileSystem._inner.File.GetLastWriteTimeUtc(FullName);
+        public DateTime LastWriteTimeUtc
+        {
+            get => _fileSystem._inner.File.GetLastWriteTimeUtc(FullName);
+            set
+            {
+                ThrowIfMissing();
+                _fileSystem._inner.File.SetLastWriteTimeUtc(FullName, value);
+            }
+        }
 
         public FileAttributes Attributes
         {
@@ -46,7 +54,7 @@ public sealed partial class InMemoryFileSystem
             Open(new FileStreamOptions
             {
                 Mode = overwrite ? FileMode.Create : FileMode.CreateNew,
-                Access = FileAccess.Write,
+                Access = FileAccess.ReadWrite,
                 Share = FileShare.None,
             });
 
@@ -103,6 +111,22 @@ public sealed partial class InMemoryFileSystem
             {
                 _fileSystem._inner.File.Delete(FullName);
             }
+        }
+
+        private void ThrowIfMissing()
+        {
+            if (Exists)
+            {
+                return;
+            }
+
+            if (_fileSystem._inner.Path.GetDirectoryName(FullName) is { Length: > 0 } parent
+                && !_fileSystem._inner.Directory.Exists(parent))
+            {
+                throw new DirectoryNotFoundException($"Could not find directory '{parent}'.");
+            }
+
+            throw new FileNotFoundException($"Could not find file '{FullName}'.", FullName);
         }
     }
 }

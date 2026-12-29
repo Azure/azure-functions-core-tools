@@ -5,7 +5,7 @@
     a local NuGet feed running in Docker.
 
 .DESCRIPTION
-    Local-loop tooling for end-to-end testing of `func workload install`
+    Local-loop tooling for end-to-end testing of `azfunc workload install`
     against a real NuGet v3 feed. See SKILL.md next to this script.
 
 .PARAMETER Port
@@ -174,6 +174,6 @@ Write-Host "Done. Feed UI:    http://localhost:$Port/" -ForegroundColor Green
 Write-Host "      v3 index:   $feedUrl" -ForegroundColor Green
 Write-Host ""
 Write-Host "Install a workload from this feed:" -ForegroundColor Yellow
-Write-Host "  func workload install <name> --source $feedUrl"
+Write-Host "  azfunc workload install <name> --source $feedUrl"
 Write-Host "Tear down with:" -ForegroundColor Yellow
 Write-Host "  pwsh $PSCommandPath -Down"

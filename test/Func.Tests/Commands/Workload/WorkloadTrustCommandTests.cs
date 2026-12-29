@@ -33,7 +33,7 @@ public sealed class WorkloadTrustCommandTests
         installer.InstallFromCatalogAsync(Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(),
             Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(),
             Arg.Any<bool>(), cancellationToken: Arg.Any<CancellationToken>()).Returns(result);
-        WorkloadInstallCommand command = new(interaction, installer, store,
+        WorkloadInstallCommand command = new(interaction, installer, Substitute.For<IWorkloadPackageSource>(), store,
             new WorkloadUpdateCommand(interaction, installer, store, options), options, new WorkloadRuntimeIdentifierProvider());
         List<string> args = [local ? "test.nupkg" : "test.workload"];
         if (allowUntrusted)
@@ -118,7 +118,7 @@ public sealed class WorkloadTrustCommandTests
         installer.UpdateAsync("test.workload", null, null, null, false, Arg.Any<IProgress<WorkloadInstallProgress>?>(),
             cancellationToken: Arg.Any<CancellationToken>(), allowUntrusted: allowUntrusted).Returns(new WorkloadUpdateResult(entry, "1.0.0", true));
         InteractiveInteraction interaction = new();
-        WorkloadInstallCommand command = new(interaction, installer, store,
+        WorkloadInstallCommand command = new(interaction, installer, Substitute.For<IWorkloadPackageSource>(), store,
             new WorkloadUpdateCommand(interaction, installer, store, options), options, new WorkloadRuntimeIdentifierProvider());
         List<string> args = ["test.workload"];
         if (allowUntrusted)

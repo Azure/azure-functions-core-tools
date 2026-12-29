@@ -8,7 +8,7 @@ You can use GitHub Copilot or another AI coding agent to scaffold a new command.
 The repo includes agent instructions (`AGENTS.md`) with
 conventions and patterns. Try a prompt like:
 
-> Scaffold a new "func deploy" command with options for app name and resource group.
+> Scaffold a new "azfunc deploy" command with options for app name and resource group.
 > Follow the command guide in docs/adding-a-command.md, register it in BuiltInCommands.cs,
 > and add a test file.
 
@@ -212,7 +212,7 @@ dotnet run --project src/Func/ -- deploy --app-name myapp --dry-run
 
 ## Adding Nested Subcommands
 
-For grouped commands (like `func workload install`), create a parent command:
+For grouped commands (like `azfunc workload install`), create a parent command:
 
 ```csharp
 public class AzureCommand : FuncCliCommand
@@ -239,7 +239,7 @@ public class AzureLoginCommand : FuncCliCommand
 }
 ```
 
-This produces: `func azure login`, `func azure list`.
+This produces: `azfunc azure login`, `azfunc azure list`.
 
 ## Checklist
 

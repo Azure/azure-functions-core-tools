@@ -3,6 +3,7 @@
 
 using System.ComponentModel;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.PostActions;
 
 namespace Azure.Functions.Cli.Workloads.Node;
@@ -24,7 +25,7 @@ internal sealed class NodeRestorePostActionProcessor(INpmCliRunner npmCli, NodeP
     }
 
     /// <inheritdoc />
-    protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
+    protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<IFile> targets)
     {
         targets = [.. context.Outputs.PrimaryOutputs.Where(IsPackageJson)];
         if (targets.Count > 0)
@@ -38,12 +39,12 @@ internal sealed class NodeRestorePostActionProcessor(INpmCliRunner npmCli, NodeP
 
     /// <inheritdoc />
     protected override async Task<bool> RestoreAsync(
-        PostActionContext context, string targetPath, CancellationToken cancellationToken)
+        PostActionContext context, IFile target, CancellationToken cancellationToken)
     {
-        if (!IsPackageJson(targetPath))
+        if (!IsPackageJson(target))
         {
             context.Reporter.WriteLog(
-                $"Cannot run 'npm install': '{targetPath}' is not a package.json.", FunctionsReportSeverity.Error);
+                $"Cannot run 'npm install': '{target.FullName}' is not a package.json.", FunctionsReportSeverity.Error);
             return false;
         }
 
@@ -52,7 +53,7 @@ internal sealed class NodeRestorePostActionProcessor(INpmCliRunner npmCli, NodeP
         {
             exitCode = await _npmCli.RunStreamingAsync(
                 ["install"],
-                Path.GetDirectoryName(targetPath)!,
+                (target.Directory ?? context.Outputs.OutputDirectory).FullName,
                 line => context.Reporter.WriteLog(line),
                 line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Error),
                 cancellationToken);
@@ -72,6 +73,6 @@ internal sealed class NodeRestorePostActionProcessor(INpmCliRunner npmCli, NodeP
         return true;
     }
 
-    private static bool IsPackageJson(string path)
-        => string.Equals(Path.GetFileName(path), "package.json", StringComparison.Ordinal);
+    private static bool IsPackageJson(IFile file)
+        => string.Equals(file.Name, "package.json", StringComparison.Ordinal);
 }

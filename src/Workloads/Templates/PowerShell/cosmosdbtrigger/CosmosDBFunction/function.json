@@ -1,0 +1,14 @@
+{
+  "bindings": [
+    {
+      "type": "cosmosDBTrigger",
+      "name": "Documents",
+      "direction": "in",
+      "connection": "ConnectionValue",
+      "databaseName": "DatabaseNameValue",
+      "containerName": "ContainerNameValue",
+      "leaseContainerName": "leases",
+      "createLeaseContainerIfNotExists": true
+    }
+  ]
+}

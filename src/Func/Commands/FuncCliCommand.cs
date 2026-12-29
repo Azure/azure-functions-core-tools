@@ -10,7 +10,7 @@ using Azure.Functions.Cli.Projects;
 namespace Azure.Functions.Cli.Commands;
 
 /// <summary>
-/// Base class for all func CLI commands. Commands inherit from System.CommandLine.Command
+/// Base class for all Azure Functions CLI commands. Commands inherit from System.CommandLine.Command
 /// and implement ExecuteAsync for their business logic. Follows the Aspire CLI pattern
 /// where the command IS the System.CommandLine Command (no separate definition + handler).
 ///
@@ -39,8 +39,8 @@ internal abstract class FuncCliCommand : Command
 
     /// <summary>
     /// Optional one-line tip appended to <c>--help</c> output as a "Tips"
-    /// section. Use for cross-command discovery (e.g. pointing <c>func init</c>
-    /// at <c>func workload search</c>). Return <see langword="null"/> to omit
+    /// section. Use for cross-command discovery (e.g. pointing <c>azfunc new app</c>
+    /// at <c>azfunc workload search</c>). Return <see langword="null"/> to omit
     /// the section.
     /// </summary>
     protected virtual string? HelpFooterHint => null;
@@ -55,11 +55,19 @@ internal abstract class FuncCliCommand : Command
 
     internal virtual bool ReservesStandardOutput(ParseResult parseResult) => WritesJsonOutput(parseResult);
 
+    internal virtual bool SuppressParseErrorHelp(ParseResult parseResult) => ReservesStandardOutput(parseResult);
+
     internal virtual bool SuppressAdvisories(ParseResult parseResult)
     {
         ArgumentNullException.ThrowIfNull(parseResult);
         return WritesJsonOutput(parseResult);
     }
+
+    /// <summary>
+    /// Returns whether this invocation needs installed workloads loaded. Commands that never use workload services
+    /// opt out so they avoid workload admission and run on a read-only or busy workload home.
+    /// </summary>
+    internal virtual WorkloadRequirement GetWorkloadRequirement(ParseResult parseResult) => WorkloadRequirement.Required;
 
     /// <summary>
     /// Returns whether this invocation stops itself on Ctrl+C or SIGTERM through its cancellation token. When true, the
@@ -74,6 +82,29 @@ internal abstract class FuncCliCommand : Command
     /// parse some options only on a selected route add them here so they stay documented.
     /// </summary>
     internal virtual IEnumerable<Option> GetHelpOptions() => Options;
+
+    /// <summary>
+    /// Returns local options other than <paramref name="excludedOptions"/> and recursive options inherited from parent commands.
+    /// </summary>
+    protected IReadOnlyList<Option> GetReservedOptions(IReadOnlyCollection<Option> excludedOptions)
+    {
+        ArgumentNullException.ThrowIfNull(excludedOptions);
+
+        List<Option> options = [.. Options.Where(option => !excludedOptions.Contains(option))];
+        for (Command? parent = Parents.OfType<Command>().FirstOrDefault(); parent is not null;
+            parent = parent.Parents.OfType<Command>().FirstOrDefault())
+        {
+            options.AddRange(parent.Options.Where(option => option.Recursive));
+        }
+
+        return options;
+    }
+
+    internal virtual Task<int> ShowHelpAsync(ParseResult parseResult, HelpCommand help, CancellationToken cancellationToken)
+    {
+        help.RenderCommandHelp(this);
+        return Task.FromResult(0);
+    }
 
     internal static bool UsesJsonFormat(ParseResult parseResult, Option<string?> formatOption)
         => parseResult.GetResult(formatOption) is { } format && CanReadValue(format)
@@ -130,6 +161,11 @@ internal abstract class FuncCliCommand : Command
         while (current is not null)
         {
             HelpOption? helpOption = current.Options.OfType<HelpOption>().FirstOrDefault();
+            if (helpOption?.Action is AsynchronousCommandLineAction asyncAction)
+            {
+                return asyncAction.InvokeAsync(parseResult, cancellationToken);
+            }
+
             if (helpOption?.Action is SynchronousCommandLineAction sync)
             {
                 return Task.FromResult(sync.Invoke(parseResult));
@@ -142,6 +178,11 @@ internal abstract class FuncCliCommand : Command
         // result. In practice this is the same lookup, but it's defensive
         // against constructed-but-unparented commands.
         HelpOption? rootHelp = parseResult.RootCommandResult.Command.Options.OfType<HelpOption>().FirstOrDefault();
+        if (rootHelp?.Action is AsynchronousCommandLineAction rootAsync)
+        {
+            return rootAsync.InvokeAsync(parseResult, cancellationToken);
+        }
+
         if (rootHelp?.Action is SynchronousCommandLineAction rootSync)
         {
             return Task.FromResult(rootSync.Invoke(parseResult));

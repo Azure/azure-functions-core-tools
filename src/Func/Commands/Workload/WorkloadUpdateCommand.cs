@@ -14,7 +14,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload update [&lt;id&gt;]</c>. Moves the selected explicit or
+/// <c>azfunc workload update [&lt;id&gt;]</c>. Moves the selected explicit or
 /// logical ownership to the resolved package version. Pass <c>--all</c> to
 /// update every installed workload identity.
 /// </summary>
@@ -277,7 +277,7 @@ internal sealed class WorkloadUpdateCommand : FuncCliCommand
                 // the message and keep going; the final exit code reflects
                 // whether any failed.
                 anyFailed = true;
-                _interaction.WriteError($"Update failed for '{target.PackageId}': {ex.Message}");
+                _interaction.WriteError($"Update failed for '{target.PackageId}': {DiagnosticUrlRedactor.RedactText(ex.Message)}");
             }
         }
 

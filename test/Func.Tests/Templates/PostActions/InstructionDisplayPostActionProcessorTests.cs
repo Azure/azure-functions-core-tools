@@ -131,13 +131,14 @@ public sealed class InstructionDisplayPostActionProcessorTests : IDisposable
         ServiceCollection services = new();
         services.AddSingleton<IInteractionService>(_interaction);
         services.AddSingleton(Substitute.For<IWorkloadTemplateSource>());
+        services.AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>();
         services.AddTemplating();
         await using ServiceProvider provider = services.BuildServiceProvider();
         using Templater templater = new(
             new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
             Path.Combine(_root, "hive"),
             provider.GetRequiredService<IFuncTemplateComponentProvider>().Get(),
-            provider.GetRequiredService<Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem.IPhysicalFileSystem>());
+            new TemplateEngineFileSystem(provider.GetRequiredService<Cli.IO.IFileSystem>()));
         IPostAction action = CreateAction(
             "Restore", "Run restore", new Dictionary<string, string> { ["executable"] = "dotnet", ["args"] = "restore" });
         action.ActionId.Returns(InstructionDisplayPostActionProcessor.ActionId);

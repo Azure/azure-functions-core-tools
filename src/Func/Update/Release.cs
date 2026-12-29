@@ -7,7 +7,7 @@ using Semver;
 namespace Azure.Functions.Cli.Update;
 
 /// <summary>
-/// A published func CLI release as seen by the update pipeline. The version
+/// A published Azure Functions CLI release as seen by the update pipeline. The version
 /// drives both quality classification (stable vs preview) and "newer than
 /// current" comparisons. The download URL is constructed from the CDN base
 /// and the version/RID.

@@ -16,6 +16,24 @@ public class WorkloadUninstallCommandTests
     private readonly TestInteractionService _interaction = new();
     private readonly IWorkloadInstaller _installer = Substitute.For<IWorkloadInstaller>();
     private readonly IWorkloadStore _store = Substitute.For<IWorkloadStore>();
+    private readonly IWorkloadPurgeService _purge = Substitute.For<IWorkloadPurgeService>();
+
+    [Theory]
+    [InlineData("Test.Workload", "--all")]
+    [InlineData("--all", "-a")]
+    [InlineData("--all", "-e")]
+    [InlineData("--all", "--version", "1.0.0")]
+    [InlineData("--all", "--unknown")]
+    [InlineData("--all=false")]
+    [InlineData("Test.Workload", "--yes")]
+    public async Task Uninstall_BulkFlagConflict_DoesNotDispatch(params string[] arguments)
+    {
+        int exit = await InvokeAsync(NewCommand(), arguments);
+
+        exit.Should().NotBe(0);
+        _purge.ReceivedCalls().Should().BeEmpty();
+        _installer.ReceivedCalls().Should().BeEmpty();
+    }
 
     [Fact]
     public async Task Uninstall_NoVersionsInstalled_WarnsAndSucceeds()
@@ -56,6 +74,22 @@ public class WorkloadUninstallCommandTests
 
         ex.Message.Should().Contain("Multiple versions");
         ex.Message.Should().Contain("--all-versions");
+    }
+
+    [Fact]
+    public async Task Uninstall_RegistryBusy_ThrowsUserError()
+    {
+        StubInstalled(("Test.Workload", "1.0.0"));
+        WorkloadBusyException busy = new("Another Azure Functions CLI process is changing workloads.", new IOException());
+        _installer.UninstallAsync("Test.Workload", "1.0.0", Arg.Any<CancellationToken>())
+            .Returns<Task<bool>>(_ => throw busy);
+
+        var cmd = NewCommand();
+        GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(cmd, "Test.Workload")).Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.IsUserError.Should().BeTrue();
+        ex.Message.Should().Be(busy.Message);
+        ex.InnerException.Should().BeSameAs(busy);
     }
 
     [Fact]
@@ -286,7 +320,7 @@ public class WorkloadUninstallCommandTests
             Arg.Any<CancellationToken>());
     }
 
-    private WorkloadUninstallCommand NewCommand() => new(_interaction, _installer, _store);
+    private WorkloadUninstallCommand NewCommand() => new(_interaction, _installer, _store, _purge);
 
     private void StubInstalled(params (string PackageId, string Version)[] entries)
     {

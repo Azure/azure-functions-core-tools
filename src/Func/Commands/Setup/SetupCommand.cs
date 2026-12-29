@@ -76,7 +76,7 @@ internal sealed class SetupCommand : FuncCliCommand, IBuiltInCommand
             "setup",
             "Prepare local Azure Functions CLI dependencies. "
             + "Reconciles host, worker, stack, and extension bundle workloads for the chosen stack(s). "
-            + "For installing individual workload packages, see 'func workload'.")
+            + $"For installing individual workload packages, see '{Constants.CliName} workload'.")
     {
         _runner = runner ?? throw new ArgumentNullException(nameof(runner));
         _catalogOptions = catalogOptions?.Value ?? throw new ArgumentNullException(nameof(catalogOptions));

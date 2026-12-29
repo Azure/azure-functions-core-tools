@@ -27,6 +27,7 @@ public sealed class PythonTimerTemplateTests : IAsyncDisposable
             .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(_root.Path, "home")))
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddSingleton<IWorkloadTemplateSource>(new FixedTemplateSource(root))
+            .AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>()
             .AddTemplating()
             .BuildServiceProvider();
     }
@@ -51,7 +52,7 @@ public sealed class PythonTimerTemplateTests : IAsyncDisposable
 
         var constraint = result.Should().ContainSingle().Subject;
         constraint.EvaluationStatus.Should().Be(expected);
-        $"{constraint.LocalizedErrorMessage} {constraint.CallToAction}".Should().NotContainEquivalentOf("func init");
+        $"{constraint.LocalizedErrorMessage} {constraint.CallToAction}".Should().NotContainEquivalentOf("azfunc init");
     }
 
     [Fact]

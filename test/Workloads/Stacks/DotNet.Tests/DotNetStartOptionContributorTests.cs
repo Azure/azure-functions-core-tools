@@ -1,25 +1,23 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.CommandLine;
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Projects;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests;
 
 public class DotNetStartOptionContributorTests
 {
-    private static (DotNetStartOptionContributor Contributor, RootCommand Root) CreateContributor()
-    {
-        var contributor = new DotNetStartOptionContributor(DotNetWorkloadTests.Stack);
-        RootCommand root = [];
-        contributor.GetStartOptions(new StartOptionRegistry(root));
-        return (contributor, root);
-    }
+    private readonly DotNetStartOptionContributor _contributor = new(DotNetWorkloadTests.Stack);
+    private readonly IFuncCommandOptionValues _values = Substitute.For<IFuncCommandOptionValues>();
+
+    private FuncCommandOption<T> DeclaredOption<T>(string name) => _contributor.Options.OfType<FuncCommandOption<T>>().Single(option => option.Name == name);
 
     [Fact]
     public void Stack_IsDotNet()
     {
-        new DotNetStartOptionContributor(DotNetWorkloadTests.Stack).Stack.Descriptor.Identifier.Should().Be("dotnet");
+        _contributor.Stack.Descriptor.Identifier.Should().Be("dotnet");
     }
 
     [Fact]
@@ -33,28 +31,28 @@ public class DotNetStartOptionContributorTests
     }
 
     [Fact]
-    public void GetStartOptions_RegistersExpectedOptions()
+    public void Options_DeclaresExpectedOptions()
     {
-        (DotNetStartOptionContributor contributor, RootCommand root) = CreateContributor();
-
-        root.Options.Select(o => o.Name).Should().Contain(
+        _contributor.Options.Select(o => o.Name).Should().Equal(
             ["--dotnet-isolated-debug", "--enable-json-output", "--json-output-file"]);
-        IReadOnlyList<Option> options = contributor.GetStartOptions(new StartOptionRegistry(root));
-        options.Should().HaveCount(3);
-        options.Should().OnlyContain(option =>
-            option.Description != null &&
-            !string.IsNullOrWhiteSpace(option.Description) &&
-            !option.Description.Contains('\r') &&
-            !option.Description.Contains('\n'));
+        _contributor.Options.Should().OnlyContain(option =>
+            !string.IsNullOrWhiteSpace(option.Description)
+            && !option.Description.Contains('\r')
+            && !option.Description.Contains('\n'));
+    }
+
+    [Fact]
+    public void Configure_NullOptions_Throws()
+    {
+        Action act = () => _contributor.Configure(null!);
+
+        act.Should().Throw<ArgumentNullException>().WithParameterName("options");
     }
 
     [Fact]
     public void Configure_WithNoOptions_ReturnsEmpty()
     {
-        (DotNetStartOptionContributor contributor, RootCommand root) = CreateContributor();
-        ParseResult parseResult = root.Parse(string.Empty);
-
-        StartHostConfiguration configuration = contributor.Configure(parseResult);
+        StartHostConfiguration configuration = _contributor.Configure(_values);
 
         configuration.EnvironmentVariables.Should().BeEmpty();
         configuration.Items.Should().BeEmpty();
@@ -63,10 +61,9 @@ public class DotNetStartOptionContributorTests
     [Fact]
     public void Configure_WithDebug_SetsDebuggerWaitAndStartupHook()
     {
-        (DotNetStartOptionContributor contributor, RootCommand root) = CreateContributor();
-        ParseResult parseResult = root.Parse("--dotnet-isolated-debug");
+        _values.GetValue(DeclaredOption<bool>("--dotnet-isolated-debug")).Returns(true);
 
-        StartHostConfiguration configuration = contributor.Configure(parseResult);
+        StartHostConfiguration configuration = _contributor.Configure(_values);
 
         configuration.EnvironmentVariables.Should().Contain(
             DotNetStartOptionContributor.DebuggerWaitEnvironmentVariable, bool.TrueString);
@@ -83,10 +80,9 @@ public class DotNetStartOptionContributorTests
     [Fact]
     public void Configure_WithEnableJsonOutput_SetsJsonOutputAndStartupHook()
     {
-        (DotNetStartOptionContributor contributor, RootCommand root) = CreateContributor();
-        ParseResult parseResult = root.Parse("--enable-json-output");
+        _values.GetValue(DeclaredOption<bool>("--enable-json-output")).Returns(true);
 
-        StartHostConfiguration configuration = contributor.Configure(parseResult);
+        StartHostConfiguration configuration = _contributor.Configure(_values);
 
         configuration.EnvironmentVariables.Should().Contain(
             DotNetStartOptionContributor.JsonOutputEnvironmentVariable, bool.TrueString);
@@ -101,10 +97,9 @@ public class DotNetStartOptionContributorTests
     [Fact]
     public void Configure_WithJsonOutputFile_ImpliesJsonOutputAndCreatesInterceptor()
     {
-        (DotNetStartOptionContributor contributor, RootCommand root) = CreateContributor();
-        ParseResult parseResult = root.Parse(["--json-output-file", "out.json"]);
+        _values.GetValue(DeclaredOption<string?>("--json-output-file")).Returns("out.json");
 
-        StartHostConfiguration configuration = contributor.Configure(parseResult);
+        StartHostConfiguration configuration = _contributor.Configure(_values);
 
         configuration.EnvironmentVariables.Should().Contain(
             DotNetStartOptionContributor.JsonOutputEnvironmentVariable, bool.TrueString);

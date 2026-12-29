@@ -1,11 +1,11 @@
 #!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    Fast local inner loop for testing the func CLI with workloads, without
+    Fast local inner loop for testing the Azure Functions CLI with workloads, without
     standing up a NuGet feed.
 
 .DESCRIPTION
-    Builds func once, then invokes the `DeployForDebug` MSBuild target on one
+    Builds azfunc once, then invokes the `DeployForDebug` MSBuild target on one
     or more workload csprojs. `DeployForDebug` (eng/build/WorkloadDebug.targets)
     packs and installs missing workloads. When the installed manifest matches,
     it copies the fresh DLL and PDB. A changed manifest needs a new package
@@ -16,7 +16,7 @@
     and then hit F5.
 
     Use the build-workloads skill instead when what you're testing is
-    `func workload install/uninstall/list` or feed resolution itself; this
+    `azfunc workload install/uninstall/list` or feed resolution itself; this
     script bypasses the feed entirely.
 
 .PARAMETER Project
@@ -26,7 +26,7 @@
     discovered in Azure.Functions.Cli.slnx under src/Workloads/.
 
 .PARAMETER Feature
-    One or more feature names matching `func setup --features`. Expands to
+    One or more feature names matching `azfunc setup --features`. Expands to
     the set of workloads that feature installs end-to-end. Supported:
     `host`, `runtime`, `dotnet`, `node`, `python`, `go`, `java`, `powershell`. Combine with -Project
     to add extra workloads.
@@ -36,7 +36,7 @@
     The VS Code launch profiles read from the same path.
 
 .PARAMETER Configuration
-    Build configuration. Default: Debug (matches func.dll location used by
+    Build configuration. Default: Debug (matches azfunc.dll location used by
     DeployForDebug for the first-install step).
 
 .PARAMETER Clean
@@ -44,7 +44,7 @@
     through the pack + install path again.
 
 .PARAMETER SkipFuncBuild
-    Skip the initial `dotnet build` of Func.csproj. Use when you know func.dll
+    Skip the initial `dotnet build` of Func.csproj. Use when you know azfunc.dll
     is already current (e.g. you just built it from VS Code).
 
 .EXAMPLE
@@ -58,7 +58,7 @@
 
 .EXAMPLE
     ./eng/scripts/debug-workloads.ps1 -Feature node
-    Deploys everything `func setup --features node` would install: host,
+    Deploys everything `azfunc setup --features node` would install: host,
     Node stack, Node worker, Node templates, extension bundles.
 
 .EXAMPLE
@@ -135,7 +135,7 @@ function Resolve-WorkloadProject {
 function Get-WorkloadRid {
     param([Parameter(Mandatory)] [string] $Csproj)
     # Host and Workers.Python override PackageId with `.<rid>` (matching what
-    # `func workload install` resolves from the feed for real users), so they
+    # `azfunc workload install` resolves from the feed for real users), so they
     # have to be packed with -r <rid>. Detect that by looking for a
     # <RuntimeIdentifiers> element in the csproj.
     [xml] $proj = Get-Content -Raw $Csproj
@@ -150,7 +150,7 @@ if ($Clean -and (Test-Path -LiteralPath $WorkloadsHome)) {
 }
 
 if (-not $SkipFuncBuild) {
-    Write-Host "Building func ($Configuration)..." -ForegroundColor Cyan
+    Write-Host "Building azfunc ($Configuration)..." -ForegroundColor Cyan
     Invoke-Native -File 'dotnet' -Arguments @(
         'build', $funcCsproj,
         '-c', $Configuration,
@@ -161,7 +161,7 @@ if (-not $SkipFuncBuild) {
 
 $allProjects = Get-AllWorkloadProjects
 
-# Mirrors `func setup --features`: feature -> set of workload short names that
+# Mirrors `azfunc setup --features`: feature -> set of workload short names that
 # the feature installs end-to-end. Keep aligned with SetupDependencyPlanBuilder.
 $featureMap = @{
     'host'    = @('Workloads.Host')
@@ -230,13 +230,13 @@ if ($failed.Count -gt 0) {
     exit 1
 }
 
-$funcExe = if ($IsWindows) { 'func.exe' } else { 'func' }
-$funcPath = Join-Path $repoRoot "out/bin/Func/$($Configuration.ToLowerInvariant())/$funcExe"
+$cliExe = if ($IsWindows) { 'azfunc.exe' } else { 'azfunc' }
+$cliPath = Join-Path $repoRoot "out/bin/Func/$($Configuration.ToLowerInvariant())/$cliExe"
 
 Write-Host "Done." -ForegroundColor Green
 Write-Host ""
 Write-Host "To drive the CLI against this home from your shell:" -ForegroundColor Cyan
 Write-Host "  export FUNC_CLI_WORKLOADS_HOME=`"$WorkloadsHome`""
-Write-Host "  $funcPath <args>"
+Write-Host "  $cliPath <args>"
 Write-Host ""
-Write-Host "Or hit F5 in VS Code with the `"Run func cli (debug workload)`" profile." -ForegroundColor DarkGray
+Write-Host "Or hit F5 in VS Code with the `"Run azfunc (debug workload)`" profile." -ForegroundColor DarkGray

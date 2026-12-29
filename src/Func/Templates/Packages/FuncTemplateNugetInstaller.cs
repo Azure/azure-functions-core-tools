@@ -13,9 +13,10 @@ namespace Azure.Functions.Cli.Templates.Packages;
 /// Installs remote FuncTemplate packages through the shared catalog while the engine owns registration.
 /// </summary>
 internal sealed class FuncTemplateNugetInstaller(
-    IInstallerFactory factory, TemplateCatalog catalog, TemplatePackageVerifier verifier, IFileSystem fileSystem, string installPath)
+    TemplateNuGetInstallerFactory factory, TemplateCatalog catalog, TemplatePackageVerifier verifier, IFileSystem fileSystem, string installPath)
     : IInstaller, ISerializableInstaller
 {
+    private readonly TemplateNuGetInstallerFactory _factory = factory ?? throw new ArgumentNullException(nameof(factory));
     private readonly TemplateCatalog _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
     private readonly TemplatePackageVerifier _verifier = verifier ?? throw new ArgumentNullException(nameof(verifier));
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
@@ -23,7 +24,7 @@ internal sealed class FuncTemplateNugetInstaller(
         ? installPath : throw new ArgumentException("Supply the managed packages directory.", nameof(installPath));
 
     /// <inheritdoc />
-    public IInstallerFactory Factory { get; } = factory ?? throw new ArgumentNullException(nameof(factory));
+    public IInstallerFactory Factory => _factory;
 
     /// <inheritdoc />
     public Task<bool> CanInstallAsync(InstallRequest installationRequest, CancellationToken cancellationToken)
@@ -63,8 +64,8 @@ internal sealed class FuncTemplateNugetInstaller(
             ValidateSource(source);
             NuGetVersion version = await _catalog.ResolveVersionAsync(
                 installRequest.PackageIdentifier, installRequest.Version, source, prerelease: false, cancellationToken);
-            await using Stream archive = await DownloadAsync(installRequest.PackageIdentifier, version, source, cancellationToken);
-            await _verifier.VerifyAsync(archive, installRequest.PackageIdentifier, version, cancellationToken);
+            await using Stream archive = await OpenVerifiedArchiveAsync(
+                installRequest, installRequest.PackageIdentifier, version, source, cancellationToken);
 
             _fileSystem.CreateDirectory(_installPath);
             using TempDirectory staging = _fileSystem.CreateTempDirectory(_installPath);
@@ -85,7 +86,7 @@ internal sealed class FuncTemplateNugetInstaller(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return InstallResult.CreateFailure(installRequest, InstallerErrorCode.GenericError,
-                $"Cannot save the template package to func's local template storage. Check permissions for the func home directory and retry. {ex.Message}", []);
+                $"Cannot save the template package to local template storage. Check permissions for the CLI home directory and retry. {ex.Message}", []);
         }
     }
 
@@ -105,7 +106,7 @@ internal sealed class FuncTemplateNugetInstaller(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Task.FromResult(UninstallResult.CreateFailure(package, InstallerErrorCode.GenericError,
-                $"Cannot remove '{package.Identifier}' from func's local template storage. Check permissions for the func home directory and retry. {ex.Message}"));
+                $"Cannot remove '{package.Identifier}' from local template storage. Check permissions for the CLI home directory and retry. {ex.Message}"));
         }
     }
 
@@ -194,17 +195,33 @@ internal sealed class FuncTemplateNugetInstaller(
         }
     }
 
-    private async Task<Stream> DownloadAsync(string id, NuGetVersion version, string source, CancellationToken cancellationToken)
+    private async Task<Stream> OpenVerifiedArchiveAsync(
+        InstallRequest request, string id, NuGetVersion version, string source, CancellationToken cancellationToken)
     {
+        if (request.Details.TryGetValue(PreparedTemplatePackage.InstallTokenKey, out string? tokenText))
+        {
+            if (!Guid.TryParseExact(tokenText, "N", out Guid token))
+            {
+                throw new TemplatePackageException("The prepared template package token is invalid. Retry the installation.");
+            }
+
+            return _factory.TakePreparedArchive(token);
+        }
+
+        Stream archive = await _factory.DownloadAsync(id, version, source, cancellationToken);
+        bool verified = false;
         try
         {
-            return await _catalog.OpenPackageAsync(id, version, source, cancellationToken);
+            await _verifier.VerifyAsync(archive, id, version, cancellationToken);
+            verified = true;
+            return archive;
         }
-        catch (IOException ex)
+        finally
         {
-            // NuGet's HTTP layer already retries transient failures, so a stream that breaks mid-download is reported as final.
-            throw new TemplatePackageException(
-                $"Could not download '{id}' {version.ToNormalizedString()}. Check your network connection and --source, then retry.", ex);
+            if (!verified)
+            {
+                await archive.DisposeAsync();
+            }
         }
     }
 

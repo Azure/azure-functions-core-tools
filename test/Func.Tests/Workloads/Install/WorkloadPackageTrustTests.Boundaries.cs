@@ -185,7 +185,7 @@ public sealed partial class WorkloadPackageTrustTests
         reader.Read(Arg.Any<string>()).Returns(call =>
         {
             string path = call.Arg<string>();
-            if (failureStage == "deployment" && path.Contains(".staging-", StringComparison.Ordinal))
+            if (failureStage == "deployment" && path.Contains(WorkloadDirectoryReplacer.StagingSeparator, StringComparison.Ordinal))
             {
                 throw failure;
             }

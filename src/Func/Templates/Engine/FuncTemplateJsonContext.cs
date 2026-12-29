@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace Azure.Functions.Cli.Templates.Engine;
 
 /// <summary>
-/// Source-generated JSON context for func template host configuration.
+/// Source-generated JSON context for <c>func.host.json</c>.
 /// </summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

@@ -8,7 +8,7 @@ namespace Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 /// <summary>
 /// Disposable wrapper around an <see cref="IAzuriteProcess"/> the CLI
 /// launched. Disposal stops the process with a short grace timeout so a
-/// <c>Ctrl+C</c> on <c>func start</c> never leaves orphaned native processes
+/// <c>Ctrl+C</c> on <c>azfunc start</c> never leaves orphaned native processes
 /// or Docker containers behind.
 /// </summary>
 /// <remarks>

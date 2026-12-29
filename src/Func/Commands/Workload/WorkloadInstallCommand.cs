@@ -16,7 +16,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload install &lt;package&gt;</c>. Resolves a workload package
+/// <c>azfunc workload install &lt;package&gt;</c>. Resolves a workload package
 /// id (or alias) through the configured catalog and installs it. Use
 /// <c>--source</c> to point at a local folder or alternate feed.
 /// </summary>
@@ -26,6 +26,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
 
     private readonly IInteractionService _interaction;
     private readonly IWorkloadInstaller _installer;
+    private readonly IWorkloadPackageSource _packageSource;
     private readonly IWorkloadStore _store;
     private readonly WorkloadUpdateCommand _updateCommand;
     private readonly WorkloadCatalogOptions _catalogOptions;
@@ -81,6 +82,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
     public WorkloadInstallCommand(
         IInteractionService interaction,
         IWorkloadInstaller installer,
+        IWorkloadPackageSource packageSource,
         IWorkloadStore store,
         WorkloadUpdateCommand updateCommand,
         IOptions<WorkloadCatalogOptions> catalogOptions,
@@ -89,6 +91,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _installer = installer ?? throw new ArgumentNullException(nameof(installer));
+        _packageSource = packageSource ?? throw new ArgumentNullException(nameof(packageSource));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _updateCommand = updateCommand ?? throw new ArgumentNullException(nameof(updateCommand));
         _catalogOptions = catalogOptions?.Value ?? throw new ArgumentNullException(nameof(catalogOptions));
@@ -275,48 +278,56 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             match = explicitMatches.FirstOrDefault();
         }
 
-        if (match is null)
-        {
-            // A physical package owned only by its logical package can still be
-            // requested directly; a newer copy would keep winning activation.
-            if (requestedVersion is not null)
-            {
-                WorkloadEntry[] newerPhysical = FindNewerEntries(
-                    installed.Where(e => string.Equals(e.PackageId, identifier, StringComparison.OrdinalIgnoreCase)),
-                    requestedVersion,
-                    useLogicalVersion: false);
-                if (newerPhysical.Length > 0)
-                {
-                    throw CreateNewerInstalledException(identifier, newerPhysical, requestedVersion, useLogicalVersion: false);
-                }
-            }
-
-            return null;
-        }
-
-        string display = match.Stack?.DisplayName ?? identifier;
-        string installedVersion = logical?.PackageVersion ?? match.PackageVersion;
-        string updateIdentifier = logical?.PackageId ?? match.PackageId;
+        // Even without an ownership match, a logically owned physical package can block activation.
+        string packageId = logical?.PackageId ?? match?.PackageId ?? identifier;
+        string display = match?.Stack?.DisplayName ?? identifier;
 
         if (requestedVersion is not null)
         {
-            IEnumerable<WorkloadEntry> samePackage = logical is not null
-                ? installed.Where(entry => string.Equals(entry.LogicalPackage?.PackageId, updateIdentifier, StringComparison.OrdinalIgnoreCase))
-                : installed.Where(entry => string.Equals(entry.PackageId, updateIdentifier, StringComparison.OrdinalIgnoreCase));
-            WorkloadEntry[] newer = FindNewerEntries(samePackage, requestedVersion, useLogicalVersion: logical is not null);
-            if (newer.Length > 0)
+            bool useLogicalVersion = logical is not null;
+            WorkloadEntry[] newer = FindNewerInstalledEntries(installed, packageId, requestedVersion, useLogicalVersion);
+            bool needsAliasResolution = !exact && match is null && installed.Any(entry =>
+                WorkloadActivation.ParseVersionOrZero(entry.PackageVersion) > requestedVersion
+                || (entry.LogicalPackage is { } owner
+                    && WorkloadActivation.ParseVersionOrZero(owner.PackageVersion) > requestedVersion));
+            if (newer.Length > 0 || needsAliasResolution)
             {
-                throw CreateNewerInstalledException(display, newer, requestedVersion, useLogicalVersion: logical is not null);
+                ResolvedPackage target = await ResolveRequestedVersionAsync(identifier, requestedVersion, source, includePrerelease, exact, cancellationToken);
+                if (!string.Equals(target.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
+                {
+                    // An alias can refer to a different package at the requested version.
+                    useLogicalVersion = installed.Any(entry =>
+                        string.Equals(entry.LogicalPackage?.PackageId, target.PackageId, StringComparison.OrdinalIgnoreCase));
+                    newer = FindNewerInstalledEntries(installed, target.PackageId, requestedVersion, useLogicalVersion);
+                    if (newer.Length == 0)
+                    {
+                        return null;
+                    }
+
+                    display = target.PackageId;
+                }
+
+                if (newer.Length > 0)
+                {
+                    await EnsureTargetAvailableAsync(target, allowUntrusted, cancellationToken);
+                    throw CreateNewerInstalledException(display, newer, requestedVersion, useLogicalVersion);
+                }
             }
         }
 
+        if (match is null)
+        {
+            return null;
+        }
+
+        string installedVersion = logical?.PackageVersion ?? match.PackageVersion;
         string prompt = $"'{display}' is already installed at {installedVersion}. Update instead?";
 
         if (!_interaction.IsInteractive)
         {
             _interaction.WriteHint(
                 $"'{display}' is already installed at {installedVersion}. " +
-                $"Run 'func workload update {updateIdentifier}' to upgrade, or pass --force to install side-by-side.");
+                $"Run '{Constants.CliName} workload update {packageId}' to upgrade, or pass --force to install side-by-side.");
             return 1;
         }
 
@@ -328,7 +339,52 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             return null;
         }
 
-        return await DispatchToUpdateAsync(updateIdentifier, source, includePrerelease, allowUntrusted, cancellationToken);
+        return await DispatchToUpdateAsync(packageId, source, includePrerelease, allowUntrusted, cancellationToken);
+    }
+
+    private async Task<ResolvedPackage> ResolveRequestedVersionAsync(string identifier, NuGetVersion version, string? source,
+        bool? includePrerelease, bool exact, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _packageSource.ResolveAsync(identifier, version, source, includePrerelease, exact, cancellationToken);
+        }
+        catch (WorkloadCatalogException ex)
+        {
+            throw new GracefulException($"Workload discovery is unavailable: {ex.Message}", ex, isUserError: true);
+        }
+        catch (WorkloadPackageNotFoundException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
+        catch (AmbiguousPackageMatchException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
+    }
+
+    private async Task EnsureTargetAvailableAsync(ResolvedPackage target, bool allowUntrusted, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _installer.EnsureCatalogTargetAvailableAsync(target, allowUntrusted, cancellationToken);
+        }
+        catch (WorkloadCatalogException ex)
+        {
+            throw new GracefulException($"Workload discovery is unavailable: {ex.Message}", ex, isUserError: true);
+        }
+        catch (WorkloadPackageNotFoundException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
+        catch (InvalidWorkloadException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
     }
 
     private async Task<string?> GetSideBySideWarningAsync(WorkloadEntry entry, CancellationToken cancellationToken)
@@ -356,6 +412,12 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             $"{activation}To remove the newer {(newerVersions.Length == 1 ? "version" : "versions")}, run {FormatUninstallCommands(newer)}.";
     }
 
+    private static WorkloadEntry[] FindNewerInstalledEntries(
+        IReadOnlyList<WorkloadEntry> installed, string packageId, NuGetVersion requestedVersion, bool useLogicalVersion)
+        => FindNewerEntries(installed.Where(entry =>
+            string.Equals(useLogicalVersion ? entry.LogicalPackage?.PackageId : entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase)),
+            requestedVersion, useLogicalVersion);
+
     private static WorkloadEntry[] FindNewerEntries(IEnumerable<WorkloadEntry> entries, NuGetVersion requestedVersion, bool useLogicalVersion)
         => [.. entries.Select(entry => (Entry: entry, Version: WorkloadActivation.ParseVersionOrZero(
                 useLogicalVersion ? entry.LogicalPackage!.PackageVersion : entry.PackageVersion)))
@@ -370,12 +432,12 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         {
             if (entry.LogicalPackage is { } logical)
             {
-                commands.Add($"'func workload uninstall {logical.PackageId} --version {logical.PackageVersion} --exact'");
+                commands.Add($"'{Constants.CliName} workload uninstall {logical.PackageId} --version {logical.PackageVersion} --exact'");
             }
 
             if (!entry.IsImplicitlyInstalled)
             {
-                commands.Add($"'func workload uninstall {entry.PackageId} --version {entry.PackageVersion} --exact'");
+                commands.Add($"'{Constants.CliName} workload uninstall {entry.PackageId} --version {entry.PackageVersion} --exact'");
             }
         }
 
@@ -408,9 +470,9 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             "Pass the workload ID instead.",
             isUserError: true);
 
-    // Delegate to the `func workload update` command (Parse + InvokeAsync) so
+    // Delegate to the `azfunc workload update` command (Parse + InvokeAsync) so
     // confirm-yes goes through exactly the same flow the user would hit if they
-    // had run `func workload update <id>` themselves: same options, same
+    // had run `azfunc workload update <id>` themselves: same options, same
     // validators, same output. Avoids forking the rendering or the underlying
     // installer call between install and update.
     private async Task<int> DispatchToUpdateAsync(
@@ -460,8 +522,8 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         };
     }
 
-    // Surfaces the higher-level `func setup --features <name>` command after a
-    // single-component install so users who reached for `func workload install`
+    // Surfaces the higher-level `azfunc setup --features <name>` command after a
+    // single-component install so users who reached for `azfunc workload install`
     // by mistake (e.g. issue #5214) discover the planner. Suppressed in
     // non-interactive contexts to keep CI / JSON output clean and only fires
     // when the installed package id maps to a known feature group.
@@ -487,7 +549,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         _interaction.WriteHint(
             "Next steps:" + Environment.NewLine
             + $"  This installs a single workload. To install {scope}, run:" + Environment.NewLine
-            + $"    func setup --features {feature}");
+            + $"    {Constants.CliName} setup --features {feature}");
     }
 
     private bool EffectivePrerelease(bool? userOverride) => userOverride ?? _catalogOptions.IncludePrerelease;

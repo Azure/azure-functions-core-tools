@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Cosmos DB" ],
+  "identity": "Azure.Functions.Cli.PowerShell.CosmosDBTrigger",
+  "groupIdentity": "Azure.Functions.Cli.CosmosDBTrigger",
+  "name": "Azure Functions Cosmos DB trigger",
+  "description": "An Azure Cosmos DB trigger using PowerShell that runs when documents change in a container.",
+  "shortName": "cosmosdbtrigger",
+  "defaultName": "CosmosDBFunction",
+  "tags": {
+    "language": "PowerShell",
+    "stack": "powershell",
+    "type": "item"
+  },
+  "sourceName": "CosmosDBFunction",
+  "symbols": {
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "CosmosDBConnection",
+      "description": "The app setting that contains the Cosmos DB connection.",
+      "replaces": "ConnectionValue"
+    },
+    "DatabaseName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "databaseName",
+      "description": "The database that contains the monitored container.",
+      "replaces": "DatabaseNameValue"
+    },
+    "ContainerName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "containerName",
+      "description": "The container to monitor.",
+      "replaces": "ContainerNameValue"
+    }
+  },
+  "sources": [
+    {
+      "source": "./",
+      "target": "./",
+      "rename": {
+        "CosmosDBFunction/run.ps1.txt": "CosmosDBFunction/run.ps1"
+      }
+    }
+  ],
+  "primaryOutputs": [
+    { "path": "CosmosDBFunction/run.ps1" },
+    { "path": "CosmosDBFunction/function.json" }
+  ]
+}

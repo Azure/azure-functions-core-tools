@@ -53,7 +53,7 @@ public class DotnetPathResolverTests
     {
         string host = Path.Combine(_root, "usr", "bin", _executableName);
         TestResolver resolver = new();
-        resolver.ProcessPath = Path.Combine(_root, "home", "user", ".dotnet", "tools", "func");
+        resolver.ProcessPath = Path.Combine(_root, "home", "user", ".dotnet", "tools", "azfunc");
         resolver.Variables["PATH"] = Path.GetDirectoryName(host);
         resolver.Files.Add(host);
 

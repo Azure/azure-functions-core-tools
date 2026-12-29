@@ -4,6 +4,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Templates.PostActions;
 
@@ -24,12 +25,12 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
     /// Adds a reference to one target.
     /// </summary>
     /// <param name="context">The post-action context.</param>
-    /// <param name="targetPath">The absolute path of the target receiving the reference.</param>
+    /// <param name="target">The file receiving the reference.</param>
     /// <param name="reference">The requested reference, without workload-specific path resolution.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True when the reference was added; otherwise, false.</returns>
     protected delegate Task<bool> ReferenceHandler(
-        PostActionContext context, string targetPath, TReference reference, CancellationToken cancellationToken);
+        PostActionContext context, IFile target, TReference reference, CancellationToken cancellationToken);
 
     /// <inheritdoc />
     public Guid Id => new("B17581D1-C5C9-4489-8F0A-004BE667B814");
@@ -57,7 +58,7 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
         }
 
         bool hasConfiguredTargetFiles = context.TryGetConfiguredFiles(
-            "targetFiles", out IReadOnlyList<string> targets);
+            "targetFiles", out IReadOnlyList<IFile> targets);
         if (!hasConfiguredTargetFiles && !TryFindTargets(context, out targets))
         {
             return false;
@@ -74,7 +75,7 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
 
         StringComparer pathComparer = OperatingSystem.IsWindows()
             ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        foreach (string target in targets.Distinct(pathComparer))
+        foreach (IFile target in targets.DistinctBy(target => target.FullName, pathComparer))
         {
             bool succeeded = await handler(context, target, reference, cancellationToken);
             if (!succeeded)
@@ -90,9 +91,9 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
     /// Finds targets when the <c>targetFiles</c> argument is absent or blank.
     /// </summary>
     /// <param name="context">The post-action context.</param>
-    /// <param name="targets">The absolute target paths; empty when none were found.</param>
+    /// <param name="targets">The target files; empty when none were found.</param>
     /// <returns>False when discovery failed and the error was reported; otherwise, true.</returns>
-    protected virtual bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
+    protected virtual bool TryFindTargets(PostActionContext context, out IReadOnlyList<IFile> targets)
     {
         targets = [];
         return true;

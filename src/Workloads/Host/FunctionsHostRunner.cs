@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Workloads.Host.Logging;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Azure.WebJobs.Script;
+using Microsoft.Azure.WebJobs.Script.WebHost;
 using Microsoft.Azure.WebJobs.Script.WebHost.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,11 +14,20 @@ using Microsoft.Extensions.Logging;
 
 namespace Azure.Functions.Cli.Workloads.Host;
 
-internal sealed class FunctionsHostRunner : IFunctionsHostRunner
+internal sealed class FunctionsHostRunner(IHostSecretsDirectoryInitializer secretsDirectoryInitializer) : IFunctionsHostRunner
 {
+    // Contract with the CLI (see HostSecretsDirectory.EnvironmentVariable).
+    internal const string SecretsPathEnvironmentVariable = "FUNC_CLI_SECRETS_PATH";
+    private const string SecretStorageTypeEnvironmentVariable = "AzureWebJobsSecretStorageType";
+
+    private readonly IHostSecretsDirectoryInitializer _secretsDirectoryInitializer = secretsDirectoryInitializer
+        ?? throw new ArgumentNullException(nameof(secretsDirectoryInitializer));
+
     public async Task RunAsync(string[] args, bool enableAuth, CancellationToken cancellationToken)
     {
-        ScriptApplicationHostOptions hostOptions = CreateHostOptions(Environment.CurrentDirectory);
+        ScriptApplicationHostOptions hostOptions = CreateHostOptions(
+            Environment.CurrentDirectory,
+            Environment.GetEnvironmentVariable(SecretsPathEnvironmentVariable));
 
         using IWebHost host = WebHost.CreateDefaultBuilder(args)
             .UseSetting(WebHostDefaults.ApplicationKey, typeof(FunctionsHostStartup).Assembly.GetName().Name)
@@ -41,6 +51,12 @@ internal sealed class FunctionsHostRunner : IFunctionsHostRunner
             })
             .Build();
 
+        ISecretManagerProvider secretManagerProvider = host.Services.GetRequiredService<ISecretManagerProvider>();
+        _secretsDirectoryInitializer.EnsureCreatedIfRequired(
+            hostOptions.SecretsPath,
+            secretManagerProvider.SecretsEnabled,
+            Environment.GetEnvironmentVariable(SecretStorageTypeEnvironmentVariable));
+
         RegisterStartupEmission(host.Services);
         await host.RunAsync(cancellationToken);
     }
@@ -56,12 +72,26 @@ internal sealed class FunctionsHostRunner : IFunctionsHostRunner
         }, services);
     }
 
-    private static ScriptApplicationHostOptions CreateHostOptions(string scriptPath)
-        => new()
+    /// <summary>
+    /// Creates the host options, storing secrets in the CLI-provided <paramref name="secretsPath"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><paramref name="secretsPath"/> is missing or not an absolute path.</exception>
+    internal static ScriptApplicationHostOptions CreateHostOptions(string scriptPath, string? secretsPath)
+    {
+        // Fail rather than fall back to a shared folder: the host is only launched by func, so a missing
+        // path means an incompatible or tampered launch, and temp would mix keys across apps and users.
+        if (string.IsNullOrWhiteSpace(secretsPath) || !Path.IsPathFullyQualified(secretsPath))
+        {
+            throw new InvalidOperationException(
+                $"{SecretsPathEnvironmentVariable} must be set to an absolute path. Start the Functions host with 'azfunc run'.");
+        }
+
+        return new()
         {
             IsSelfHost = true,
             ScriptPath = scriptPath,
             LogPath = Path.Combine(Path.GetTempPath(), "LogFiles", "Application", "Functions"),
-            SecretsPath = Path.Combine(Path.GetTempPath(), "secrets", "functions", "secrets"),
+            SecretsPath = Path.GetFullPath(secretsPath),
         };
+    }
 }

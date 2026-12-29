@@ -1,9 +1,11 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.Extensions.Configuration;
+using Azure.Functions.Cli.Tests.IO;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
@@ -18,7 +20,7 @@ public sealed class PostActionContextExtensionsTests
 
     public PostActionContextExtensionsTests()
     {
-        _outputs = new PostActionOutputs(_outputDirectory, [], Substitute.For<ITemplateFileChangeList>());
+        _outputs = new PostActionOutputs(new InMemoryFileSystem().GetDirectory(_outputDirectory), [], Substitute.For<ITemplateFileChangeList>());
     }
 
     [Fact]
@@ -32,9 +34,9 @@ public sealed class PostActionContextExtensionsTests
             ["projects"] = "*.csproj;*.fsproj",
         });
 
-        IReadOnlyList<string> result = context.GetConfiguredFiles("projects", path => !path.EndsWith(".txt", StringComparison.Ordinal));
+        IReadOnlyList<IFile> result = context.GetConfiguredFiles("projects", file => !file.Name.EndsWith(".txt", StringComparison.Ordinal));
 
-        result.Should().Equal(
+        result.Select(file => file.FullName).Should().Equal(
             Path.Combine(_outputDirectory, "one.csproj"),
             Path.Combine(_outputDirectory, "nested", "two.fsproj"),
             Path.Combine(_outputDirectory, "one.csproj"));
@@ -71,10 +73,10 @@ public sealed class PostActionContextExtensionsTests
         });
         PostActionContext context = Context(new Dictionary<string, string> { ["files"] = files });
 
-        IReadOnlyList<string> result = context.GetConfiguredFiles("files");
+        IReadOnlyList<IFile> result = context.GetConfiguredFiles("files");
 
         receivedPatterns.Should().Equal(expectedPatterns);
-        result.Should().Equal(expectedTargets.Select(target => Path.Combine(_outputDirectory, target)));
+        result.Select(file => file.FullName).Should().Equal(expectedTargets.Select(target => Path.Combine(_outputDirectory, target)));
     }
 
     [Fact]
@@ -98,10 +100,10 @@ public sealed class PostActionContextExtensionsTests
 
         PostActionContext context = Context(arguments);
 
-        bool configured = context.TryGetConfiguredFiles("files", out IReadOnlyList<string> paths);
+        bool configured = context.TryGetConfiguredFiles("files", out IReadOnlyList<IFile> result);
 
         configured.Should().BeFalse();
-        paths.Should().BeEmpty();
+        result.Should().BeEmpty();
         _outputs.FileChanges.DidNotReceiveWithAnyArgs().MatchSourcePattern(default!);
     }
 
@@ -112,10 +114,10 @@ public sealed class PostActionContextExtensionsTests
         PostActionContext context = Context(new Dictionary<string, string> { ["files"] = "*.proj" });
 
         bool configured = context.TryGetConfiguredFiles(
-            "files", out IReadOnlyList<string> paths, path => path.EndsWith(".proj", StringComparison.Ordinal));
+            "files", out IReadOnlyList<IFile> files, file => file.Name.EndsWith(".proj", StringComparison.Ordinal));
 
         configured.Should().BeTrue();
-        paths.Should().Equal(Path.Combine(_outputDirectory, "app.proj"));
+        files.Select(file => file.FullName).Should().Equal(Path.Combine(_outputDirectory, "app.proj"));
     }
 
     [Fact]
@@ -127,10 +129,10 @@ public sealed class PostActionContextExtensionsTests
             _outputs,
             Substitute.For<IConfiguration>());
 
-        bool configured = context.TryGetConfiguredFiles("files", out IReadOnlyList<string> paths);
+        bool configured = context.TryGetConfiguredFiles("files", out IReadOnlyList<IFile> files);
 
         configured.Should().BeTrue();
-        paths.Should().BeEmpty();
+        files.Should().BeEmpty();
     }
 
     [Theory]

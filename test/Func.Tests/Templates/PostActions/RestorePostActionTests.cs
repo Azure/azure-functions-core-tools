@@ -1,9 +1,11 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.Extensions.Configuration;
+using Azure.Functions.Cli.Tests.IO;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
@@ -13,6 +15,7 @@ public sealed class RestorePostActionTests
     private static IEnumerable<TemplateFileChange> Changes(params string[] targetPaths)
         => targetPaths.Select(path => new TemplateFileChange(path, path, TemplateFileChangeKind.Create));
 
+    private readonly InMemoryFileSystem _fileSystem = new();
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func-restore-base");
 
     [Fact]
@@ -198,13 +201,16 @@ public sealed class RestorePostActionTests
     }
 
     private PostActionContext Context(IReadOnlyList<string> outputs, IReadOnlyDictionary<string, string>? arguments = null)
-        => Context(new PostActionOutputs(_outputDirectory, outputs, Substitute.For<ITemplateFileChangeList>()), arguments);
+        => Context(Outputs([.. outputs]), arguments);
 
     private PostActionContext Context(PostActionOutputs outputs, IReadOnlyDictionary<string, string>? arguments = null)
         => new(new PostAction(Guid.Empty, arguments ?? new Dictionary<string, string>()), outputs, Substitute.For<IConfiguration>());
 
     private PostActionOutputs Outputs(params string[] primaryOutputs)
-        => new(_outputDirectory, primaryOutputs, Substitute.For<ITemplateFileChangeList>());
+    {
+        IDirectory directory = _fileSystem.GetDirectory(_outputDirectory);
+        return new(directory, [.. primaryOutputs.Select(directory.GetFile)], Substitute.For<ITemplateFileChangeList>());
+    }
 
     private sealed class RecordingRestoreAction(
         Func<PostActionContext, string, CancellationToken, Task<bool>> restore, IReadOnlyList<string>? fallback = null) : RestorePostAction
@@ -214,18 +220,18 @@ public sealed class RestorePostActionTests
 
         public override bool CanProcess(PostActionSelectionContext context) => true;
 
-        protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
+        protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<IFile> targets)
         {
             if (fallback is null)
             {
                 return base.TryFindTargets(context, out targets);
             }
 
-            targets = fallback;
+            targets = [.. fallback.Select(context.Outputs.OutputDirectory.GetFile)];
             return true;
         }
 
-        protected override Task<bool> RestoreAsync(PostActionContext context, string targetPath, CancellationToken cancellationToken)
-            => _restore(context, targetPath, cancellationToken);
+        protected override Task<bool> RestoreAsync(PostActionContext context, IFile target, CancellationToken cancellationToken)
+            => _restore(context, target.FullName, cancellationToken);
     }
 }

@@ -66,7 +66,7 @@ internal sealed class ListeningProcessInspector(
         catch (Exception ex)
         {
             // Best-effort diagnostics: probing the OS for the owning process must
-            // never break `func start`. Any failure (missing tool, denied query,
+            // never break `azfunc start`. Any failure (missing tool, denied query,
             // unexpected output) degrades to "could not identify", which the
             // caller treats as adopt-and-log.
             _logger.LogDebug(ex, "Process lookup '{FileName}' failed while inspecting the listening process.", fileName);

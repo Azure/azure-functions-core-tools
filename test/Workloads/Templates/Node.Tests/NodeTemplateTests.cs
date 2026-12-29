@@ -142,13 +142,14 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         root.GetProperty("name").GetString().Should().Be("my-sample.app");
         root.GetProperty("main").GetString().Should().Be(isTypeScript ? "dist/src/functions/*.js" : "src/functions/*.js");
         root.GetProperty("dependencies").TryGetProperty("@azure/functions", out _).Should().BeTrue();
-        root.GetProperty("scripts").TryGetProperty("build", out _).Should().Be(isTypeScript);
+        JsonElement scripts = root.GetProperty("scripts");
+        scripts.GetProperty("start").GetString().Should().Be("azfunc start");
+        scripts.TryGetProperty("build", out _).Should().Be(isTypeScript);
         root.TryGetProperty("devDependencies", out JsonElement devDependencies).Should().Be(isTypeScript);
         if (isTypeScript)
         {
             devDependencies.TryGetProperty("typescript", out _).Should().BeTrue();
             devDependencies.TryGetProperty("@types/node", out _).Should().BeTrue();
-            JsonElement scripts = root.GetProperty("scripts");
             scripts.GetProperty("build").GetString().Should().Be("npm run clean && tsc");
             scripts.GetProperty("clean").GetString().Should().Be("rimraf dist");
             scripts.TryGetProperty("prestart", out _).Should().BeFalse();

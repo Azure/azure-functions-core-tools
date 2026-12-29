@@ -2,7 +2,11 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.CommandLine.Invocation;
+using System.Globalization;
 using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Commands.New;
+using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
@@ -21,6 +25,60 @@ public class ParserTests
     public ParserTests()
     {
         _interaction = new TestInteractionService();
+    }
+
+    [Theory]
+    [InlineData("Required", "start", "--port", "7072")]
+    [InlineData("Required", "workload", "uninstall", "sample", "--all-versions")]
+    [InlineData("Required", "workload", "uninstall", "sample", "--version", "1.0.0")]
+    [InlineData("Required", "workload", "install", "uninstall", "--all")]
+    [InlineData("Required", "workload", "uninstall", "--all", "--exact")]
+    [InlineData("Required", "custom-workload-command", "--version", "1.0.0")]
+    [InlineData("Required", "external", "workload", "uninstall", "--all")]
+    [InlineData("Required", "--verbose", "true", "external", "workload", "uninstall", "--all")]
+    [InlineData("Required", "true", "workload", "uninstall", "--all")]
+    [InlineData("Required", "external", "--help")]
+    [InlineData("Required", "start", "--help")]
+    [InlineData("Required", "new", "list", "--format", "json")]
+    [InlineData("Required", "new", "--", "workload", "uninstall", "--all")]
+    [InlineData("Required", "--bogus")]
+    [InlineData("None", "--version")]
+    [InlineData("None", "version")]
+    [InlineData("None", "workload", "uninstall", "--all", "--yes")]
+    [InlineData("None", "--verbose", "true", "workload", "uninstall", "--all")]
+    [InlineData("IfInstalled")]
+    [InlineData("IfInstalled", "--help")]
+    [InlineData("IfInstalled", "help", "workload")]
+    [InlineData("IfInstalled", "--verbose")]
+    [InlineData("IfInstalled", "workload", "list", "--all-versions", "--format=json")]
+    public void GetWorkloadRequirement_ClassifiesBuiltInParse(string expected, params string[] args)
+    {
+        ParseResult result = Parser.Parse(TestParser.CreateRoot(_interaction), args);
+
+        Parser.GetWorkloadRequirement(result).ToString().Should().Be(expected);
+    }
+
+    [Fact]
+    public void CreateInvocationConfiguration_ReusesResponseFileTokensAcrossParses()
+    {
+        string responseFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(responseFile, "workload uninstall --all --yes");
+            string[] args = ["@" + responseFile];
+            ParserConfiguration configuration = Parser.CreateInvocationConfiguration();
+            Parser.GetWorkloadRequirement(Parser.Parse(TestParser.CreateRoot(_interaction), args, configuration))
+                .Should().Be(WorkloadRequirement.None);
+
+            File.WriteAllText(responseFile, "new list --format json");
+
+            ParseResult second = Parser.Parse(TestParser.CreateRoot(_interaction), args, configuration);
+            Parser.GetWorkloadRequirement(second).Should().Be(WorkloadRequirement.None);
+        }
+        finally
+        {
+            File.Delete(responseFile);
+        }
     }
 
     [Fact]
@@ -73,6 +131,151 @@ public class ParserTests
     }
 
     [Theory]
+    [InlineData("--option", "workload", "uninstall", "--option")]
+    [InlineData("--option", "workload", "uninstall", "--option=value")]
+    [InlineData("-unknown", "profile", "set", "-unknown")]
+    public void Parse_UnknownOptionCannotBindToPositionalArgument(string expected, params string[] args)
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, args);
+
+        result.Errors.Select(error => error.Message).Should()
+            .Contain($"Unrecognized option '{expected}'.");
+    }
+
+    [Fact]
+    public void Parse_UnknownOptionCannotBindToWorkloadCommandArgument()
+    {
+        FuncCommandArgument<string> argument = new("id", "Workload id.");
+        FuncRootCommand root = TestParser.CreateRootWithWorkload(
+            _interaction,
+            TestWorkloads.CreateInfo(),
+            builder => builder.RegisterCommand(new TestWorkloads.StubFuncCommand("custom", arguments: [argument])));
+
+        ParseResult result = Parser.Parse(root, ["custom", "--option"]);
+
+        result.Errors.Select(error => error.Message).Should().Contain("Unrecognized option '--option'.");
+    }
+
+    [Fact]
+    public void Parse_UnknownOptionAlongsideExistingError_ReportsBoth()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, ["workload", "uninstall", "--all", "--typo"]);
+
+        result.Errors.Select(error => error.Message).Should()
+            .Contain("--all cannot be combined with a workload id, --version, --all-versions, or --exact.")
+            .And.Contain("Unrecognized option '--typo'.");
+    }
+
+    [Fact]
+    public void Parse_OptionKnownOnlyToChildCannotBindToParentArgument()
+    {
+        FuncCommandArgument<string> id = new("id", "Workload id.");
+        FuncCommandOption<bool> childOption = new("--child-option", null, "Child-only option.");
+        var child = new TestWorkloads.StubFuncCommand("child", options: [childOption]);
+        var parent = new TestWorkloads.StubFuncCommand("custom", arguments: [id], subcommands: [child]);
+        FuncRootCommand root = TestParser.CreateRootWithWorkload(
+            _interaction, TestWorkloads.CreateInfo(), builder => builder.RegisterCommand(parent));
+
+        ParseResult result = Parser.Parse(root, ["custom", "--child-option", "child"]);
+
+        result.CommandResult.Command.Name.Should().Be("child");
+        result.Action.Should().BeOfType<ParseErrorAction>();
+        result.Errors.Select(error => error.Message).Should().Contain("Unrecognized option '--child-option'.");
+    }
+
+    [Fact]
+    public void Parse_KnownOptionIsNotRejectedWhenArgumentIsOptional()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, ["workload", "uninstall", "--all"]);
+
+        result.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Parse_PositionalValueAfterOptionTerminator_IsAllowed()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+        WorkloadUninstallCommand command = root.Subcommands.OfType<WorkloadCommand>().Single()
+            .Subcommands.OfType<WorkloadUninstallCommand>().Single();
+
+        ParseResult result = Parser.Parse(root, ["workload", "uninstall", "--", "--odd-id"]);
+
+        result.Errors.Should().BeEmpty();
+        result.GetValue(command.WorkloadArgument).Should().Be("--odd-id");
+    }
+
+    [Fact]
+    public void Parse_UnknownOptionInResponseFile_BoundToPositionalArgumentReportsError()
+    {
+        string responseFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(responseFile, "workload uninstall --option");
+            ParseResult result = Parser.Parse(
+                TestParser.CreateRoot(_interaction),
+                ["@" + responseFile],
+                Parser.CreateInvocationConfiguration());
+
+            result.Errors.Select(error => error.Message).Should().Contain("Unrecognized option '--option'.");
+        }
+        finally
+        {
+            File.Delete(responseFile);
+        }
+    }
+
+    [Fact]
+    public void Parse_NegativeNumericPositionalValue_IsAllowed()
+    {
+        NumericCommand<int> command = new();
+        FuncRootCommand root = new() { Subcommands = { command } };
+
+        ParseResult result = Parser.Parse(root, ["number", "-5"]);
+
+        result.Errors.Should().BeEmpty();
+        result.GetValue(command.NumberArgument).Should().Be(-5);
+    }
+
+    [Fact]
+    public void Parse_NegativeNullableNumericPositionalValue_IsAllowed()
+    {
+        NumericCommand<int?> command = new();
+        FuncRootCommand root = new() { Subcommands = { command } };
+
+        ParseResult result = Parser.Parse(root, ["number", "-5"]);
+
+        result.Errors.Should().BeEmpty();
+        result.GetValue(command.NumberArgument).Should().Be(-5);
+    }
+
+    [Fact]
+    public void Parse_NegativeDecimalPositionalValue_UsesCurrentCulture()
+    {
+        NumericCommand<decimal> command = new();
+        FuncRootCommand root = new() { Subcommands = { command } };
+        CultureInfo previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+
+            ParseResult result = Parser.Parse(root, ["number", "-1,5"]);
+
+            result.Errors.Should().BeEmpty();
+            result.GetValue(command.NumberArgument).Should().Be(-1.5m);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+        }
+    }
+
+    [Theory]
     [InlineData("--verbose=invalid")]
     [InlineData("--verbose:invalid")]
     [InlineData("--verbose=")]
@@ -80,7 +283,7 @@ public class ParserTests
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
-        Action parse = () => Parser.Parse(root, ["init", argument, "--output", "target"]);
+        Action parse = () => Parser.Parse(root, ["new", "app", argument, "--output", "target"]);
 
         parse.Should().ThrowExactly<CommandParsingException>()
             .WithMessage("Invalid value '*' for option '--verbose'. Expected 'true' or 'false'.");
@@ -93,12 +296,12 @@ public class ParserTests
     public void Parse_InitAllowsVerboseBeforeTemplateName(string argument, bool verbose)
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
-        InitCommand init = root.Subcommands.OfType<InitCommand>().Single();
+        NewCommand command = root.Subcommands.OfType<NewCommand>().Single();
 
-        ParseResult result = Parser.Parse(root, ["init", argument, "custom"]);
+        ParseResult result = Parser.Parse(root, ["new", argument, "custom"]);
 
         result.Errors.Should().BeEmpty();
-        result.GetValue(init.TemplateArgument).Should().Be("custom");
+        result.GetValue(command.TemplateArgument).Should().Be("custom");
         result.GetValue(root.VerboseOption).Should().Be(verbose);
     }
 
@@ -107,7 +310,7 @@ public class ParserTests
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
-        ParseResult result = Parser.Parse(root, ["init", "--verbose=invalid", "--help"]);
+        ParseResult result = Parser.Parse(root, ["new", "app", "--verbose=invalid", "--help"]);
 
         result.Errors.Should().BeEmpty();
     }
@@ -117,7 +320,7 @@ public class ParserTests
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
-        ParseResult result = Parser.Parse(root, ["init", "--verbose", "custom", "--", "--verbose=invalid"]);
+        ParseResult result = Parser.Parse(root, ["new", "--verbose", "custom", "--", "--verbose=invalid"]);
 
         result.Errors.Should().BeEmpty();
     }
@@ -261,7 +464,7 @@ public class ParserTests
     public async Task Parse_BuiltInWorkloadParentCommand_NoSubcommand_RendersHelp()
     {
         // After switching to FuncCliCommand with the virtual default ExecuteAsync,
-        // `func workload` (no subcommand) should print help and exit 0. The
+        // `azfunc workload` (no subcommand) should print help and exit 0. The
         // default impl walks parent commands to find the root's HelpOption and
         // invokes its (Spectre-wired) action.
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
@@ -278,6 +481,17 @@ public class ParserTests
         public RogueFuncCliCommand()
             : base("rogue", "A FuncCliCommand that is neither built-in nor external.")
         {
+        }
+    }
+
+    private sealed class NumericCommand<T> : FuncCliCommand
+    {
+        public Argument<T> NumberArgument { get; } = new("value");
+
+        public NumericCommand()
+            : base("number", "Parse a number.")
+        {
+            Arguments.Add(NumberArgument);
         }
     }
 }

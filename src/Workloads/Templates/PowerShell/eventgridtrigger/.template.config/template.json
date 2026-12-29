@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Event Grid" ],
+  "identity": "Azure.Functions.Cli.PowerShell.EventGridTrigger",
+  "groupIdentity": "Azure.Functions.Cli.EventGridTrigger",
+  "name": "Azure Functions Event Grid trigger",
+  "description": "An Event Grid trigger using PowerShell that runs when an event is delivered.",
+  "shortName": "eventgridtrigger",
+  "defaultName": "EventGridFunction",
+  "tags": {
+    "language": "PowerShell",
+    "stack": "powershell",
+    "type": "item"
+  },
+  "sourceName": "EventGridFunction",
+  "sources": [
+    {
+      "source": "./",
+      "target": "./",
+      "rename": {
+        "EventGridFunction/run.ps1.txt": "EventGridFunction/run.ps1"
+      }
+    }
+  ],
+  "primaryOutputs": [
+    { "path": "EventGridFunction/run.ps1" },
+    { "path": "EventGridFunction/function.json" }
+  ]
+}

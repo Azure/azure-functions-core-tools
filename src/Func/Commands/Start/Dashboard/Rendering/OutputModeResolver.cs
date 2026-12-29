@@ -6,7 +6,7 @@ using Azure.Functions.Cli.Console;
 namespace Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 
 /// <summary>
-/// Picks the effective <see cref="OutputMode"/> for <c>func start</c> from
+/// Picks the effective <see cref="OutputMode"/> for <c>azfunc start</c> from
 /// explicit flags + auto-detection. Mode selection rules (locked in the
 /// design plan):
 /// <list type="number">

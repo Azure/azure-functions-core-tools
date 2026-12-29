@@ -19,7 +19,9 @@ internal interface ITheme
     /// <summary>Section headers rendered as rules (e.g. "Usage", "Commands").</summary>
     public Style Heading { get; }
 
-    /// <summary>Command, subcommand, and option names (e.g. <c>func new</c>).</summary>
+    /// <summary>
+    /// Command, subcommand, and option names (e.g. <c>azfunc new</c>).
+    /// </summary>
     public Style Command { get; }
 
     /// <summary>Argument placeholders like <c>&lt;command&gt;</c>.</summary>

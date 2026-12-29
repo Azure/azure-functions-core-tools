@@ -14,19 +14,20 @@ public sealed class DotNetJourneyTests(DotNetCliSessionFixture fixture, ITestOut
 {
     [Fact(Explicit = true, Skip = "The .NET end-to-end journey currently runs on Windows x64 only.",
         SkipType = typeof(CliTestSession), SkipUnless = nameof(CliTestSession.IsWindowsX64))]
-    public async Task DotNet_InstalledWorkloads_InitAndRunHelloWorld()
+    public async Task DotNet_InstalledWorkloads_CreateAndRunHelloWorld()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         ICliTestClient cli = await fixture.GetClientAsync(cancellationToken);
         DirectoryInfo workspace = Directory.CreateTempSubdirectory("func-e2e-project-");
+        string projectPath = Path.Combine(workspace.FullName, "project");
         try
         {
             await ConfigureRestoreAsync(workspace.FullName, cancellationToken);
 
             await cli.RunCheckedAsync(workspace.FullName,
-                ["init", "--stack", "dotnet", "--language", "csharp", "--name", "EndToEndApp", "--no-telemetry"],
+                ["new", "app", "--output", projectPath, "--stack", "dotnet", "--language", "csharp",
+                    "--name", "EndToEndApp", "--no-telemetry"],
                 output, cancellationToken);
-            string projectPath = Path.Combine(workspace.FullName, "project");
             File.Exists(Path.Combine(projectPath, "EndToEndApp.csproj")).Should().BeTrue();
             File.Exists(Path.Combine(projectPath, "host.json")).Should().BeTrue();
 
@@ -49,7 +50,7 @@ public sealed class DotNetJourneyTests(DotNetCliSessionFixture fixture, ITestOut
             new XElement("packageSources",
                 new XElement("clear"),
                 new XElement("add", new XAttribute("key", "end-to-end"), new XAttribute("value", restoreSource))));
-        // The init post-action restores packages, so configure NuGet before scaffolding into the empty project directory.
+        // The project template's post-action restores packages, so configure NuGet before scaffolding.
         await File.WriteAllTextAsync(Path.Combine(workspace, "NuGet.Config"), nugetConfig.ToString(), cancellationToken);
     }
 }

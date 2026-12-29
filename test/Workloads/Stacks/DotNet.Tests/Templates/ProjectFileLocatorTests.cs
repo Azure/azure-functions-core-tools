@@ -1,42 +1,44 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.DotNet.Templates;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests.Templates;
 
-public sealed class ProjectFileLocatorTests : IDisposable
+public sealed class ProjectFileLocatorTests
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "func-locator-" + Guid.NewGuid().ToString("N"));
+    private readonly TestFileSystem _fileSystem = new();
+    private readonly IDirectory _root;
     private readonly ProjectFileLocator _locator = new();
 
-    public ProjectFileLocatorTests() => Directory.CreateDirectory(_root);
-
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public ProjectFileLocatorTests() => _root = _fileSystem.AddDirectory("root");
 
     [Fact]
     public void FindProjectFilesAtOrAbove_NearestDirectoryWins_SortedOrdinally()
     {
-        string nested = Directory.CreateDirectory(Path.Combine(_root, "src", "app")).FullName;
+        IDirectory nested = _fileSystem.AddDirectory(Path.Combine(_root.FullName, "src", "app"));
         Touch(_root, "Root.csproj");
         Touch(nested, "b.csproj", "B.fsproj", "Program.cs", "notes.projx");
 
-        IReadOnlyList<string> result = _locator.FindProjectFilesAtOrAbove(nested, new HashSet<string>());
+        IReadOnlyList<IFile> result = _locator.FindProjectFilesAtOrAbove(nested, new HashSet<string>());
 
-        result.Should().Equal(Path.Combine(nested, "B.fsproj"), Path.Combine(nested, "b.csproj"));
+        result.Select(file => file.FullName).Should().Equal(
+            Path.Combine(nested.FullName, "B.fsproj"), Path.Combine(nested.FullName, "b.csproj"));
     }
 
     [Fact]
     public void FindProjectFilesAtOrAbove_FilteredOut_ContinuesToParent()
     {
-        string nested = Directory.CreateDirectory(Path.Combine(_root, "app")).FullName;
+        IDirectory nested = _fileSystem.AddDirectory(Path.Combine(_root.FullName, "app"));
         Touch(_root, "Root.csproj");
         Touch(nested, "App.fsproj");
 
-        IReadOnlyList<string> result = _locator.FindProjectFilesAtOrAbove(
+        IReadOnlyList<IFile> result = _locator.FindProjectFilesAtOrAbove(
             nested, new HashSet<string>(StringComparer.Ordinal) { ".csproj" });
 
-        result.Should().Equal(Path.Combine(_root, "Root.csproj"));
+        result.Select(file => file.FullName).Should().Equal(Path.Combine(_root.FullName, "Root.csproj"));
     }
 
     [Fact]
@@ -44,17 +46,17 @@ public sealed class ProjectFileLocatorTests : IDisposable
     {
         Touch(_root, "Root.csproj");
 
-        IReadOnlyList<string> result = _locator.FindProjectFilesAtOrAbove(
-            Path.Combine(_root, "missing", "deeper"), new HashSet<string>());
+        IReadOnlyList<IFile> result = _locator.FindProjectFilesAtOrAbove(
+            _root.GetDirectory(Path.Combine("missing", "deeper")), new HashSet<string>());
 
-        result.Should().Equal(Path.Combine(_root, "Root.csproj"));
+        result.Select(file => file.FullName).Should().Equal(Path.Combine(_root.FullName, "Root.csproj"));
     }
 
-    private static void Touch(string directory, params string[] names)
+    private void Touch(IDirectory directory, params string[] names)
     {
         foreach (string name in names)
         {
-            File.WriteAllText(Path.Combine(directory, name), string.Empty);
+            _fileSystem.AddEmptyFile(Path.Combine(directory.FullName, name));
         }
     }
 }

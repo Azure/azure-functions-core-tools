@@ -190,7 +190,7 @@ internal sealed class UpdateCommand : FuncCliCommand, IBuiltInCommand
     private static GracefulException CreateInstallationMetadataException(Exception innerException) =>
         new(
             "Azure Functions CLI could not verify how this installation is managed. "
-            + $"Reinstall Azure Functions CLI using an option from {InstallationOptionsUrl}, then run 'func update' again.",
+            + $"Reinstall Azure Functions CLI using an option from {InstallationOptionsUrl}, then run '{Constants.CliName} update' again.",
             innerException,
             isUserError: true);
 

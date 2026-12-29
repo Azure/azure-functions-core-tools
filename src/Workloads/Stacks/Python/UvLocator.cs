@@ -9,7 +9,7 @@ namespace Azure.Functions.Cli.Workloads.Python;
 internal class UvLocator
 {
     // `uv run` sets UV to its own executable path for child processes, which finds uv
-    // under `uv run func run` even when uv's directory is not on PATH.
+    // under `uv run azfunc run` even when uv's directory is not on PATH.
     internal const string UvEnvVar = "UV";
 
     public virtual string? Find()

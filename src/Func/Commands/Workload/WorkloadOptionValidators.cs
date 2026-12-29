@@ -7,7 +7,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// Shared parse-time validators for <c>func workload</c> options and
+/// Shared parse-time validators for <c>azfunc workload</c> options and
 /// arguments. Centralized so message wording and parsing rules stay
 /// consistent across install/uninstall/update/search.
 /// </summary>

@@ -4,7 +4,7 @@ Performance infrastructure has two categories:
 
 | Category | Location | Purpose |
 | --- | --- | --- |
-| End-to-end | [EndToEnd](EndToEnd/README.md) | Crank measures published, runtime-specific, self-contained `func` commands, including process startup and shutdown. |
+| End-to-end | [EndToEnd](EndToEnd/README.md) | Crank measures published, runtime-specific, self-contained `azfunc` commands, including process startup and shutdown. |
 | Microbenchmarks | [Microbenchmarks](Microbenchmarks/README.md) | Regular BenchmarkDotNet measures individual implementation operations without launching the CLI. |
 
 Both projects are included in `Azure.Functions.Cli.slnx`. CI currently runs only

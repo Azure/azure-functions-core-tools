@@ -25,7 +25,15 @@ internal sealed partial class SystemFileSystem
         public bool Exists => Directory.Exists(FullName);
 
         /// <inheritdoc />
-        public DateTime LastWriteTimeUtc => Directory.GetLastWriteTimeUtc(FullName);
+        public DateTime LastWriteTimeUtc
+        {
+            get => Directory.GetLastWriteTimeUtc(FullName);
+            set
+            {
+                ThrowIfMissing();
+                Directory.SetLastWriteTimeUtc(FullName, value);
+            }
+        }
 
         /// <inheritdoc />
         public FileAttributes Attributes

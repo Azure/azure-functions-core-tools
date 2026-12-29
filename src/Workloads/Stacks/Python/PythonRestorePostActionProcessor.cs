@@ -11,11 +11,10 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// <summary>
 /// Restores uv-managed Python project templates.
 /// </summary>
-internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonProjectStack stack, IFileSystem fileSystem) : RestorePostAction
+internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonProjectStack stack) : RestorePostAction
 {
     private readonly IUvSyncRunner _uv = uv ?? throw new ArgumentNullException(nameof(uv));
     private readonly PythonProjectStack _stack = stack ?? throw new ArgumentNullException(nameof(stack));
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public override bool CanProcess(PostActionSelectionContext context)
     {
@@ -24,17 +23,17 @@ internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonP
     }
 
     protected override async Task<bool> RestoreAsync(
-        PostActionContext context, string targetPath, CancellationToken cancellationToken)
+        PostActionContext context, IFile target, CancellationToken cancellationToken)
     {
         StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        string directory = Path.GetDirectoryName(targetPath)!;
+        IDirectory directory = target.Directory ?? context.Outputs.OutputDirectory;
         bool isUvManifest = false;
-        if (string.Equals(Path.GetFileName(targetPath), PythonPackageManagerDetector.PyProjectFileName, comparison))
+        if (string.Equals(target.Name, PythonPackageManagerDetector.PyProjectFileName, comparison))
         {
             PythonProjectAttributes attributes;
             try
             {
-                attributes = await _stack.GetProjectAttributesAsync(_fileSystem.GetDirectory(directory), cancellationToken);
+                attributes = await _stack.GetProjectAttributesAsync(directory, cancellationToken);
             }
             catch (Exception ex) when (ex is PythonManifestReadException or ProjectAttributeResolutionException)
             {
@@ -46,25 +45,25 @@ internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonP
             if (attributes.IsUvWorkspaceMember)
             {
                 context.Reporter.WriteLog(
-                    $"The Functions app '{directory}' is a non-root member of a uv workspace. "
+                    $"The Functions app '{directory.FullName}' is a non-root member of a uv workspace. "
                     + "Workspace-member apps are not supported. Use an independent uv project outside the workspace "
                     + "or explicitly exclude the app in [tool.uv.workspace].",
                     FunctionsReportSeverity.Error);
                 return false;
             }
 
-            isUvManifest = _fileSystem.FileExists(targetPath) && attributes.PackageManager == PythonPackageManager.Uv;
+            isUvManifest = target.Exists && attributes.PackageManager == PythonPackageManager.Uv;
         }
 
         if (!isUvManifest)
         {
             context.Reporter.WriteLog(
-                $"Cannot restore '{targetPath}': expected a uv-managed pyproject.toml.", FunctionsReportSeverity.Error);
+                $"Cannot restore '{target.FullName}': expected a uv-managed pyproject.toml.", FunctionsReportSeverity.Error);
             return false;
         }
 
         (int exitCode, bool launched) = await _uv.RunAsync(
-            directory,
+            directory.FullName,
             line => context.Reporter.WriteLog(line),
             line => context.Reporter.WriteLog(line),
             cancellationToken);

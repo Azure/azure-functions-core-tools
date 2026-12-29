@@ -46,7 +46,7 @@ internal sealed class WorkloadPathsOptions : IWorkloadPaths
     }
 
     /// <summary>
-    /// Root directory the func CLI persists workloads under.
+    /// Root directory the Azure Functions CLI persists workloads under.
     /// </summary>
     public string Home { get; }
 

@@ -23,6 +23,8 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     private readonly DirectoryInfo _startupDirectory;
     private readonly DirectoryInfo _contentRoot;
 
+    private string SecretsPath => Path.Combine(_tempDir, "home", "host", "secrets", "app");
+
     public HostProcessStartInfoFactoryTests()
     {
         _tempDir = Path.Combine(Path.GetTempPath(), $"func-host-process-{Guid.NewGuid():N}");
@@ -70,6 +72,26 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         launchInfo.StartInfo.Environment[HostProcessStartInfoFactory.WebsiteHostnameEnvironmentVariable].Should().Be("localhost:7071");
         launchInfo.StartInfo.Environment[HostProcessStartInfoFactory.AspNetCoreSuppressStatusMessagesEnvironmentVariable].Should().Be("true");
         launchInfo.StartInfo.Environment[HostProcessStartInfoFactory.HostingLifetimeLogLevelEnvironmentVariable].Should().Be("None");
+    }
+
+    [Fact]
+    public void Create_SecretsPath_OverridesProjectAndDeferredValues()
+    {
+        string deferredKey = StartHostConfiguration.DeferredWorkerEnvironmentPrefix + HostSecretsDirectory.EnvironmentVariable;
+        var factory = new HostProcessStartInfoFactory();
+        HostProcessStartContext context = CreateContext(
+            port: null,
+            enableAuth: true,
+            environmentVariables: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [HostSecretsDirectory.EnvironmentVariable] = "from-project",
+                [deferredKey] = "from-deferred",
+            });
+
+        HostProcessLaunchInfo launchInfo = factory.Create(context);
+
+        launchInfo.StartInfo.Environment[HostSecretsDirectory.EnvironmentVariable].Should().Be(SecretsPath);
+        launchInfo.StartInfo.Environment.ContainsKey(deferredKey).Should().BeFalse();
     }
 
     [Fact]
@@ -230,6 +252,23 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         processFactory.DidNotReceive().Create(Arg.Any<ProcessStartInfo>());
     }
 
+    [Fact]
+    public async Task StartAsync_LaunchFailure_DisposesProcessAndReportsError()
+    {
+        var context = CreateContext(0, enableAuth: false);
+        var processFactory = Substitute.For<IHostProcessFactory>();
+        var process = Substitute.For<IHostProcess>();
+        processFactory.Create(Arg.Any<ProcessStartInfo>()).Returns(process);
+        process.When(p => p.Start()).Do(_ => throw new IOException("Host junction could not be created."));
+        var runner = new DefaultHostProcessRunner(new HostProcessStartInfoFactory(), Substitute.For<IHostPortAvailability>(), processFactory,
+            new LineHostProcessOutputParser(), Substitute.For<ILogger<DefaultHostProcessRunner>>());
+
+        Func<Task> act = async () => await runner.StartAsync(context, TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowExactlyAsync<GracefulException>().WithMessage("*Host junction could not be created.*");
+        await process.Received(1).DisposeAsync();
+    }
+
     private HostProcessStartContext CreateContext(
         int? port,
         bool enableAuth,
@@ -262,7 +301,8 @@ public class HostProcessStartInfoFactoryTests : IDisposable
                 false,
                 0,
                 1.0,
-                true));
+                true),
+            SecretsPath);
     }
 
     private ContentWorkloadInfo CreateHostWorkload()

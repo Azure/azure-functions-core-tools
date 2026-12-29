@@ -34,7 +34,7 @@ public class BundleHintBuilderTests
         hint.Should().Contain("4.10.0");
         hint.Should().Contain("4.20.0");
         hint.Should().Contain("[4.22.0, 5.0.0)");
-        hint.Should().Contain($"func workload install {IInstalledBundleWorkloads.BundleWorkloadPackageId}@4.10.0 --force");
+        hint.Should().Contain($"azfunc workload install {IInstalledBundleWorkloads.BundleWorkloadPackageId}@4.10.0 --force");
     }
 
     [Fact]
@@ -55,8 +55,8 @@ public class BundleHintBuilderTests
     {
         string hint = BundleHintBuilder.WorkloadMissing();
 
-        hint.Should().Contain($"func workload install {IInstalledBundleWorkloads.BundleWorkloadPackageId}");
-        hint.Should().Contain("func setup --features runtime");
+        hint.Should().Contain($"azfunc workload install {IInstalledBundleWorkloads.BundleWorkloadPackageId}");
+        hint.Should().Contain("azfunc setup --features runtime");
     }
 
     [Fact]
@@ -68,14 +68,14 @@ public class BundleHintBuilderTests
             ["4.10.0"],
             suggestedVersion: "4.10.0");
 
-        hint.Should().Contain("func setup --features runtime");
+        hint.Should().Contain("azfunc setup --features runtime");
     }
 
     [Fact]
     public void EmptyIntersection_DoesNotIncludeSetupHint()
     {
         // Empty-intersection is a host.json/profile mismatch, not a missing install,
-        // so `func setup` is not the right remediation and should not appear.
+        // so `azfunc setup` is not the right remediation and should not appear.
         string hint = BundleHintBuilder.EmptyIntersection(
             "Microsoft.Azure.Functions.ExtensionBundle",
             "[3.*, 4.0.0)",
@@ -83,6 +83,6 @@ public class BundleHintBuilderTests
             highestVersionSatisfyingHostJsonOnly: "3.36.0",
             profileName: "stable");
 
-        hint.Should().NotContain("func setup");
+        hint.Should().NotContain("azfunc setup");
     }
 }

@@ -23,6 +23,12 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [InlineData("timertrigger", "item", "Azure.Functions.Cli.PowerShell.TimerTrigger")]
     [InlineData("queuetrigger", "item", "Azure.Functions.Cli.PowerShell.QueueTrigger")]
     [InlineData("blobtrigger", "item", "Azure.Functions.Cli.PowerShell.BlobTrigger")]
+    [InlineData("cosmosdbtrigger", "item", "Azure.Functions.Cli.PowerShell.CosmosDBTrigger")]
+    [InlineData("eventgridtrigger", "item", "Azure.Functions.Cli.PowerShell.EventGridTrigger")]
+    [InlineData("eventgridblobtrigger", "item", "Azure.Functions.Cli.PowerShell.EventGridBlobTrigger")]
+    [InlineData("eventhubtrigger", "item", "Azure.Functions.Cli.PowerShell.EventHubTrigger")]
+    [InlineData("servicebusqueuetrigger", "item", "Azure.Functions.Cli.PowerShell.ServiceBusQueueTrigger")]
+    [InlineData("servicebustopictrigger", "item", "Azure.Functions.Cli.PowerShell.ServiceBusTopicTrigger")]
     public async Task Templates_AreDiscoveredFromWorkload(string shortName, string type, string identity)
     {
         ITemplateInfo template = await GetTemplateAsync(shortName);
@@ -202,6 +208,19 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [InlineData("queuetrigger", "QueueName", "queue-name", null)]
     [InlineData("blobtrigger", "Connection", "connection", null)]
     [InlineData("blobtrigger", "Path", "path", null)]
+    [InlineData("cosmosdbtrigger", "Connection", "connection", null)]
+    [InlineData("cosmosdbtrigger", "DatabaseName", "database-name", null)]
+    [InlineData("cosmosdbtrigger", "ContainerName", "container-name", null)]
+    [InlineData("eventgridblobtrigger", "Connection", "connection", null)]
+    [InlineData("eventgridblobtrigger", "Path", "path", null)]
+    [InlineData("eventhubtrigger", "Connection", "connection", null)]
+    [InlineData("eventhubtrigger", "EventHubName", "event-hub-name", null)]
+    [InlineData("eventhubtrigger", "ConsumerGroup", "consumer-group", null)]
+    [InlineData("servicebusqueuetrigger", "Connection", "connection", null)]
+    [InlineData("servicebusqueuetrigger", "QueueName", "queue-name", null)]
+    [InlineData("servicebustopictrigger", "Connection", "connection", null)]
+    [InlineData("servicebustopictrigger", "TopicName", "topic-name", null)]
+    [InlineData("servicebustopictrigger", "SubscriptionName", "subscription-name", null)]
     public void TemplateHostMetadata_ExposesOptionAliases(string template, string symbol, string alias, string? shortAlias)
     {
         string path = Path.Combine(AppContext.BaseDirectory, "content", "templates", template, ".template.config", "func.host.json");
@@ -327,6 +346,112 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
         AssertItemOutput(result, name);
     }
 
+    [Theory]
+    [InlineData(null, null, null, "Process-Docs", "CosmosDBConnection", "databaseName", "containerName")]
+    [InlineData("OrdersCosmos", "orders-db", "orders", "Process-Docs", "OrdersCosmos", "orders-db", "orders")]
+    public async Task CosmosDbTrigger_GeneratesNamedFunctionWithOptions(
+        string? connection, string? database, string? container, string name,
+        string expectedConnection, string expectedDatabase, string expectedContainer)
+    {
+        JsonElement binding = await GenerateBindingAsync(
+            "cosmosdbtrigger", name, new() { ["Connection"] = connection, ["DatabaseName"] = database, ["ContainerName"] = container },
+            "param($Documents, $TriggerMetadata)", "$Documents[0].id");
+
+        binding.GetProperty("name").GetString().Should().Be("Documents");
+        binding.GetProperty("type").GetString().Should().Be("cosmosDBTrigger");
+        binding.GetProperty("direction").GetString().Should().Be("in");
+        binding.GetProperty("connection").GetString().Should().Be(expectedConnection);
+        binding.GetProperty("databaseName").GetString().Should().Be(expectedDatabase);
+        binding.GetProperty("containerName").GetString().Should().Be(expectedContainer);
+        binding.GetProperty("leaseContainerName").GetString().Should().Be("leases");
+        binding.GetProperty("createLeaseContainerIfNotExists").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task EventGridTrigger_GeneratesNamedFunction()
+    {
+        JsonElement binding = await GenerateBindingAsync(
+            "eventgridtrigger", "Handle-Event", [], "param($eventGridEvent, $TriggerMetadata)", "$($eventGridEvent.id)");
+
+        binding.GetProperty("name").GetString().Should().Be("eventGridEvent");
+        binding.GetProperty("type").GetString().Should().Be("eventGridTrigger");
+        binding.GetProperty("direction").GetString().Should().Be("in");
+    }
+
+    [Theory]
+    [InlineData(null, null, "Process-Blobs", "AzureWebJobsStorage", "samples-workitems")]
+    [InlineData("OrdersStorage", "uploads", "Process-Blobs", "OrdersStorage", "uploads")]
+    public async Task EventGridBlobTrigger_GeneratesNamedFunctionWithOptions(
+        string? connection, string? path, string name, string expectedConnection, string expectedContainer)
+    {
+        JsonElement binding = await GenerateBindingAsync(
+            "eventgridblobtrigger", name, new() { ["Connection"] = connection, ["Path"] = path },
+            "param([byte[]] $InputBlob, $TriggerMetadata)", "$TriggerMetadata.Name", "$InputBlob.Length");
+
+        binding.GetProperty("name").GetString().Should().Be("InputBlob");
+        binding.GetProperty("type").GetString().Should().Be("blobTrigger");
+        binding.GetProperty("direction").GetString().Should().Be("in");
+        binding.GetProperty("source").GetString().Should().Be("EventGrid");
+        binding.GetProperty("path").GetString().Should().Be($"{expectedContainer}/{{name}}");
+        binding.GetProperty("connection").GetString().Should().Be(expectedConnection);
+    }
+
+    [Theory]
+    [InlineData(null, null, null, "Process-Events", "EventHubConnection", "samples-workitems", "$Default")]
+    [InlineData("HubConn", "orders", "readers", "Process-Events", "HubConn", "orders", "readers")]
+    public async Task EventHubTrigger_GeneratesNamedFunctionWithOptions(
+        string? connection, string? hub, string? group, string name,
+        string expectedConnection, string expectedHub, string expectedGroup)
+    {
+        JsonElement binding = await GenerateBindingAsync(
+            "eventhubtrigger", name, new() { ["Connection"] = connection, ["EventHubName"] = hub, ["ConsumerGroup"] = group },
+            "param($eventHubMessages, $TriggerMetadata)", "$TriggerMetadata.SequenceNumberArray");
+
+        binding.GetProperty("name").GetString().Should().Be("eventHubMessages");
+        binding.GetProperty("type").GetString().Should().Be("eventHubTrigger");
+        binding.GetProperty("direction").GetString().Should().Be("in");
+        binding.GetProperty("cardinality").GetString().Should().Be("many");
+        binding.GetProperty("connection").GetString().Should().Be(expectedConnection);
+        binding.GetProperty("eventHubName").GetString().Should().Be(expectedHub);
+        binding.GetProperty("consumerGroup").GetString().Should().Be(expectedGroup);
+    }
+
+    [Theory]
+    [InlineData(null, null, "Process-Messages", "ServiceBusConnection", "myqueue")]
+    [InlineData("BusConn", "orders", "Process-Messages", "BusConn", "orders")]
+    public async Task ServiceBusQueueTrigger_GeneratesNamedFunctionWithOptions(
+        string? connection, string? queueName, string name, string expectedConnection, string expectedQueue)
+    {
+        JsonElement binding = await GenerateBindingAsync(
+            "servicebusqueuetrigger", name, new() { ["Connection"] = connection, ["QueueName"] = queueName },
+            "param([string] $MessageItem, $TriggerMetadata)", "$TriggerMetadata.MessageId", "$TriggerMetadata.DeliveryCount");
+
+        binding.GetProperty("name").GetString().Should().Be("MessageItem");
+        binding.GetProperty("type").GetString().Should().Be("serviceBusTrigger");
+        binding.GetProperty("direction").GetString().Should().Be("in");
+        binding.GetProperty("queueName").GetString().Should().Be(expectedQueue);
+        binding.GetProperty("connection").GetString().Should().Be(expectedConnection);
+    }
+
+    [Theory]
+    [InlineData(null, null, null, "Process-Messages", "ServiceBusConnection", "mytopic", "mysubscription")]
+    [InlineData("BusConn", "orders", "billing", "Process-Messages", "BusConn", "orders", "billing")]
+    public async Task ServiceBusTopicTrigger_GeneratesNamedFunctionWithOptions(
+        string? connection, string? topic, string? subscription, string name,
+        string expectedConnection, string expectedTopic, string expectedSubscription)
+    {
+        JsonElement binding = await GenerateBindingAsync(
+            "servicebustopictrigger", name, new() { ["Connection"] = connection, ["TopicName"] = topic, ["SubscriptionName"] = subscription },
+            "param([string] $MessageItem, $TriggerMetadata)", "$TriggerMetadata.MessageId", "$TriggerMetadata.DeliveryCount");
+
+        binding.GetProperty("name").GetString().Should().Be("MessageItem");
+        binding.GetProperty("type").GetString().Should().Be("serviceBusTrigger");
+        binding.GetProperty("direction").GetString().Should().Be("in");
+        binding.GetProperty("topicName").GetString().Should().Be(expectedTopic);
+        binding.GetProperty("subscriptionName").GetString().Should().Be(expectedSubscription);
+        binding.GetProperty("connection").GetString().Should().Be(expectedConnection);
+    }
+
     [Fact]
     public async Task ProjectAndItems_CoexistWithoutOverwritingExistingFiles()
     {
@@ -364,6 +489,22 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     private Task<ITemplateCreationResult> GenerateAsync(
         ITemplateInfo template, string name, IReadOnlyDictionary<string, string?>? parameters = null, string? outputDirectory = null)
         => _host.InstantiateAsync(template, name, parameters, outputDirectory, cancellationToken: TestContext.Current.CancellationToken);
+
+    private async Task<JsonElement> GenerateBindingAsync(
+        string shortName, string name, Dictionary<string, string?> parameters, params string[] expectedScriptContent)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName);
+        var provided = parameters.Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value);
+
+        ITemplateCreationResult result = await GenerateAsync(template, name, provided);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string output = result.OutputBaseDirectory!;
+        using var function = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, name, "function.json")));
+        File.ReadAllText(Path.Combine(output, name, "run.ps1")).Should().ContainAll(expectedScriptContent);
+        AssertItemOutput(result, name);
+        return function.RootElement.GetProperty("bindings").EnumerateArray().Should().ContainSingle().Subject.Clone();
+    }
 
     private void AssertHttpFunction(string output, string name, string authLevel)
     {
@@ -404,7 +545,9 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
         {
             File.ReadAllText(file).Should().NotContainAny(
                 "HttpFunction", "TimerFunction", "QueueFunction", "BlobFunction", "ConnectionValue", "QueueNameValue",
-                "PathValue", "FunctionsProject", "{RuntimeVersion}", "MAJOR_VERSION", "#if", "#endif");
+                "PathValue", "CosmosDBFunction", "EventGridFunction", "EventGridBlobFunction", "EventHubFunction",
+                "ServiceBusQueueFunction", "ServiceBusTopicFunction", "DatabaseNameValue", "ContainerNameValue",
+                "EventHubNameValue", "ConsumerGroupValue", "TopicNameValue", "SubscriptionNameValue", "FunctionsProject", "{RuntimeVersion}", "MAJOR_VERSION", "#if", "#endif");
         }
     }
 }

@@ -26,4 +26,10 @@ internal static class TemplateLanguage
         // shipped template tags its language with the display name; move to a descriptor property if one is added.
         return language.DisplayName;
     }
+
+    internal static string ResolveTemplateTag(string language, InstalledProjectStackCatalog catalog)
+        => catalog.Stacks.SelectMany(stack => stack.SupportedLanguages)
+            .FirstOrDefault(candidate => candidate.IsMatch(language)) is { } installed
+            ? ToTemplateTag(installed)
+            : language.Trim();
 }

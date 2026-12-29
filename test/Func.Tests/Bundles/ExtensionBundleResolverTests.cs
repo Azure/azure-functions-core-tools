@@ -54,7 +54,7 @@ public class ExtensionBundleResolverTests
 
         ExtensionBundleResolution.NoCompatibleInstall none = result.Should().BeOfType<ExtensionBundleResolution.NoCompatibleInstall>().Subject;
         none.Hint.Should().Contain("4.10.0");
-        none.Hint.Should().Contain("func workload install");
+        none.Hint.Should().Contain("azfunc workload install");
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class ExtensionBundleResolverTests
             Context(host: "[4.0.0, 5.0.0)"), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ExtensionBundleResolution.WorkloadMissing>()
-            .Which.Hint.Should().Contain("func workload install");
+            .Which.Hint.Should().Contain("azfunc workload install");
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public class ExtensionBundleResolverTests
             Context(host: "[4.0.0, 5.0.0)", workerRuntime: "go"), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ExtensionBundleResolution.WorkloadMissing>()
-            .Which.Hint.Should().Contain("func setup --features runtime");
+            .Which.Hint.Should().Contain("azfunc setup --features runtime");
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public class ExtensionBundleResolverTests
                 TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ExtensionBundleResolution.NoCompatibleInstall>()
-            .Which.Hint.Should().Contain("func setup --features runtime");
+            .Which.Hint.Should().Contain("azfunc setup --features runtime");
     }
 
     [Fact]

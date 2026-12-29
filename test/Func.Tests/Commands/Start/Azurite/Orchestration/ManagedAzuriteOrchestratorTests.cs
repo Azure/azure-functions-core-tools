@@ -524,8 +524,8 @@ public class ManagedAzuriteOrchestratorTests
 
     private static void AssertRunRetryGuidance(string message)
     {
-        message.Should().Contain("run 'func run' again");
-        message.Should().NotContain("func start");
+        message.Should().Contain("run 'azfunc run' again");
+        message.Should().NotContain("azfunc start");
     }
 
     private sealed class FakeAzuriteProcess : IAzuriteProcess

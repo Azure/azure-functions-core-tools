@@ -168,11 +168,20 @@ public class TelemetryTests
         using var activity = CliTelemetry.Trace.StartCommandActivity();
         activity.Should().NotBeNull();
 
-        var ex = new InvalidOperationException("boom");
+        var ex = new InvalidOperationException("Failed at https://user:secret@feed.test/index?token=private#fragment");
         activity.Fail(ex);
 
         activity.Status.Should().Be(ActivityStatusCode.Error);
-        activity.StatusDescription.Should().Be("boom");
+        activity.StatusDescription.Should().Be("Failed at https://feed.test/index");
+        ActivityEvent exceptionEvent = activity.Events.Should().ContainSingle().Subject;
+        exceptionEvent.Name.Should().Be("exception");
+        var exceptionTags = exceptionEvent.Tags.ToDictionary(static tag => tag.Key, static tag => tag.Value);
+        exceptionTags["exception.type"].Should().Be(typeof(InvalidOperationException).FullName);
+        exceptionTags["exception.message"].Should().Be("Failed at https://feed.test/index");
+        exceptionTags["exception.stacktrace"].Should().BeOfType<string>()
+            .Which.Should().Contain("InvalidOperationException")
+            .And.NotContain("secret")
+            .And.NotContain("private");
     }
 
     [Fact]

@@ -1,6 +1,6 @@
-# `func run` output modes
+# `azfunc run` output modes
 
-`func run` (also available as `func start`) renders the same host event stream
+`azfunc run` (also available as `azfunc start`) renders the same host event stream
 as `compact`, `plain`, or `json`.
 
 ## Storage guidance
@@ -21,9 +21,9 @@ storage for triggers.
 ## Choosing a mode
 
 ```powershell
-func run --format=compact
-func run --format=plain
-func run --format=json
+azfunc run --format=compact
+azfunc run --format=plain
+azfunc run --format=json
 ```
 
 `--no-tui` selects plain output when no explicit `--format` is supplied.
@@ -45,7 +45,9 @@ Compact mode uses the terminal's alternate screen with a fixed header,
 scrollable log pane, and footer. It does not erase the shell's scrollback.
 Initialization remains outside full-screen mode: startup steps and prompts
 finish before the dashboard takes ownership of terminal input. Completed
-initialization steps are replayed into the dashboard before host logs.
+initialization steps are replayed into the dashboard before host logs. Warning
+lines are marked with `[warn]`. If a later initialization step fails, warnings
+from earlier steps remain visible in the final checklist.
 
 If startup used managed interactive prompt input on Unix, the run stays in plain
 mode with a notice rather than risk losing bytes buffered by the prompt reader.
@@ -190,6 +192,7 @@ terminal versions depends on their configuration.
 Plain mode writes initialization status and streaming human-readable host
 output without full-screen input, mouse capture, or live redraws. Use it for
 CI, redirected output, normal shell scrollback, and text-oriented tooling.
+Initialization warnings are prefixed with `[warn]`.
 
 `[function discovered]` reports function metadata, not listener readiness.
 Check the following host errors and invocation results: a discovered function

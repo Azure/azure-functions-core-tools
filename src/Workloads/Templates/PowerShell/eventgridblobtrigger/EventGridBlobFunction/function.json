@@ -1,0 +1,12 @@
+{
+  "bindings": [
+    {
+      "name": "InputBlob",
+      "type": "blobTrigger",
+      "direction": "in",
+      "path": "PathValue/{name}",
+      "source": "EventGrid",
+      "connection": "ConnectionValue"
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
 
@@ -27,7 +28,7 @@ internal sealed class PublishCommand : FuncCliCommand, IBuiltInCommand
 
     protected override Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        _interaction.WriteWarning("'func publish' is not supported in v5 of the Azure Functions CLI.");
+        _interaction.WriteWarning($"'{Constants.CliName} publish' is not supported in v5 of the Azure Functions CLI.");
         _interaction.WriteBlankLine();
         _interaction.WriteLine("Use the Azure CLI to deploy your function app, for example:");
         _interaction.WriteLine(l => l.Muted("  ").Code("az functionapp deployment source config-zip -g <resource-group> -n <app-name> --src <zip-path>"));

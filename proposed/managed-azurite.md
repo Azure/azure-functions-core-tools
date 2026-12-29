@@ -1,4 +1,4 @@
-# Design Document: Managed Azurite for `func start`
+# Design Document: Managed Azurite for `azfunc start`
 
 **Status:** Draft
 
@@ -10,13 +10,13 @@ Many Azure Functions projects use local Azure Storage during development. The mo
 AzureWebJobsStorage=UseDevelopmentStorage=true
 ```
 
-This points the Functions host at the Azurite storage emulator, but Core Tools currently assumes the developer has already installed and started Azurite. When Azurite is missing or not running, `func start` eventually fails inside the host with storage-related errors that are not actionable for new users.
+This points the Functions host at the Azurite storage emulator, but Core Tools currently assumes the developer has already installed and started Azurite. When Azurite is missing or not running, `azfunc start` eventually fails inside the host with storage-related errors that are not actionable for new users.
 
 The CLI can provide a better local-development experience by detecting when the host storage account is configured for Azurite, starting Azurite when needed, and failing early with clear guidance when the CLI cannot manage the emulator.
 
 ### Impact
 
-- **Getting-started friction:** Developers often learn they need Azurite only after `func start` fails.
+- **Getting-started friction:** Developers often learn they need Azurite only after `azfunc start` fails.
 - **Opaque failures:** Host storage failures do not clearly explain whether Azurite is missing, unavailable, or blocked by a port conflict.
 - **Inconsistent local setup:** Some users install Azurite globally, some use Docker, and some rely on IDE-integrated Azurite. The CLI should honor existing setups before falling back to managed startup.
 - **Manual coordination:** Developers must remember to start and stop Azurite separately from the Functions host.
@@ -25,7 +25,7 @@ The CLI can provide a better local-development experience by detecting when the 
 
 ## 2. Goals
 
-1. **Detect local host storage:** During `func start`, inspect the effective `AzureWebJobsStorage` value and determine whether it references local development storage.
+1. **Detect local host storage:** During `azfunc start`, inspect the effective `AzureWebJobsStorage` value and determine whether it references local development storage.
 2. **Honor existing Azurite:** If the configured Azurite endpoints are already running, reuse them and do not start another emulator.
 3. **Prefer local Azurite installs:** If Azurite must be started and an Azurite executable is available locally, use it before Docker.
 4. **Docker fallback:** If no Azurite executable is available but Docker is installed and running, start a pinned Azurite container.
@@ -38,7 +38,7 @@ The CLI can provide a better local-development experience by detecting when the 
 
 ### In scope
 
-- `func start` behavior only.
+- `azfunc start` behavior only.
 - Detection based on `AzureWebJobsStorage` only.
 - Azurite startup using either:
   - an existing Azurite executable, or
@@ -49,7 +49,7 @@ The CLI can provide a better local-development experience by detecting when the 
 
 ### Out of scope
 
-- Installing Azurite automatically via npm. Core Tools cannot assume that every project or development environment accepts an npm dependency, and `func start` should not impose one.
+- Installing Azurite automatically via npm. Core Tools cannot assume that every project or development environment accepts an npm dependency, and `azfunc start` should not impose one.
 - Installing Docker automatically.
 - Managing storage connection settings other than `AzureWebJobsStorage`.
 - Rewriting arbitrary user-defined storage connection strings.
@@ -66,7 +66,7 @@ The CLI can provide a better local-development experience by detecting when the 
 
 This feature is scoped to the storage account used by the Functions host itself: `AzureWebJobsStorage`.
 
-`func start` resolves the effective value of `AzureWebJobsStorage` using the same configuration precedence that is used when launching the host. If that value references local development storage, the CLI ensures the referenced emulator is available before the host starts.
+`azfunc start` resolves the effective value of `AzureWebJobsStorage` using the same configuration precedence that is used when launching the host. If that value references local development storage, the CLI ensures the referenced emulator is available before the host starts.
 
 The CLI does not scan every setting in `local.settings.json` in v1. Trigger-specific connection settings can independently reference Azurite, but they are not part of the host storage dependency contract for this feature.
 
@@ -74,10 +74,10 @@ The CLI does not scan every setting in `local.settings.json` in v1. Trigger-spec
 
 ## 5. User-facing Requirements
 
-### 5.1 Default `func start`
+### 5.1 Default `azfunc start`
 
 ```
-func start
+azfunc start
 ```
 
 When `AzureWebJobsStorage` references Azurite:
@@ -91,12 +91,12 @@ When `AzureWebJobsStorage` references Azurite:
 7. If Docker is unavailable, fail with installation guidance.
 8. Once Azurite is ready, launch the Functions host.
 
-When `AzureWebJobsStorage` references Azure Storage or another non-local endpoint, `func start` does not attempt to manage Azurite.
+When `AzureWebJobsStorage` references Azure Storage or another non-local endpoint, `azfunc start` does not attempt to manage Azurite.
 
 ### 5.2 Opt out
 
 ```
-func start --no-azurite
+azfunc start --no-azurite
 ```
 
 Disables all Azurite management for the current invocation.
@@ -106,7 +106,7 @@ If `AzureWebJobsStorage` references local development storage and `--no-azurite`
 ### 5.3 Verbose logging
 
 ```
-func start --verbose
+azfunc start --verbose
 ```
 
 When Core Tools starts Azurite, normal output shows a short startup summary and the log file path. Verbose output may stream Azurite startup logs inline.
@@ -150,7 +150,7 @@ AzureWebJobsStorage references local development storage, but Azurite is not run
 
 Core Tools could not find an Azurite executable and Docker is not available.
 
-Install one of the following and run func start again:
+Install one of the following and run azfunc start again:
   - Azurite: npm install -g azurite
   - Docker Desktop: https://docs.docker.com/desktop/
 
@@ -355,7 +355,7 @@ The exact status code is not sufficient. A `200`, `400`, `403`, or `404` can all
 ### 8.1 Resolution flow
 
 ```
-func start
+azfunc start
   |
   +-- Resolve effective AzureWebJobsStorage
   |
@@ -505,7 +505,7 @@ The initial timeout should be long enough to cover Docker image startup but shor
 
 ### 10.1 Data location
 
-Managed Azurite data is scoped to the local Functions storage scope, but it is not stored under the project root by default. Core Tools should not assume `.azurite/` is ignored by source control, and `func start` should not silently create source-control-visible emulator state.
+Managed Azurite data is scoped to the local Functions storage scope, but it is not stored under the project root by default. Core Tools should not assume `.azurite/` is ignored by source control, and `azfunc start` should not silently create source-control-visible emulator state.
 
 Default managed data location:
 
@@ -537,7 +537,7 @@ Project-local data may be supported as an explicit opt-in later, for example:
 <projectRoot>/.azurite/
 ```
 
-When project-local data is explicitly configured, templates and documentation should recommend ignoring `.azurite/`. The CLI should not modify an existing `.gitignore` as part of `func start`.
+When project-local data is explicitly configured, templates and documentation should recommend ignoring `.azurite/`. The CLI should not modify an existing `.gitignore` as part of `azfunc start`.
 
 ### 10.3 Log location
 
@@ -547,7 +547,7 @@ Managed Azurite debug logs are written to:
 <funcHome>/azurite/scopes/<storage-scope-id>/logs/azurite.log
 ```
 
-Normal `func start` output should include this path when Core Tools starts Azurite.
+Normal `azfunc start` output should include this path when Core Tools starts Azurite.
 
 ### 10.4 Scope metadata
 
@@ -569,23 +569,23 @@ The metadata should include:
 - last-used time
 - last startup mechanism (`native` or `docker`)
 
-Each `func start` that uses a managed scope should update `lastUsedUtc`. The metadata enables future cleanup commands without scanning repository folders or inspecting Azurite data files.
+Each `azfunc start` that uses a managed scope should update `lastUsedUtc`. The metadata enables future cleanup commands without scanning repository folders or inspecting Azurite data files.
 
 ### 10.5 Cleanup policy
 
-Core Tools stops CLI-owned Azurite processes or containers when `func start` exits and no other active `func start` invocation has leased the same managed Azurite instance.
+Core Tools stops CLI-owned Azurite processes or containers when `azfunc start` exits and no other active `azfunc start` invocation has leased the same managed Azurite instance.
 
 Core Tools does not delete Azurite data or logs automatically.
 
 ### 10.6 Future cleanup command
 
-Accumulation under `<funcHome>/azurite/scopes/` is expected over time. A future command should provide explicit cleanup rather than relying on temp-directory behavior or automatic deletion during `func start`.
+Accumulation under `<funcHome>/azurite/scopes/` is expected over time. A future command should provide explicit cleanup rather than relying on temp-directory behavior or automatic deletion during `azfunc start`.
 
 Possible command names:
 
 ```text
-func azurite clean
-func storage clean
+azfunc azurite clean
+azfunc storage clean
 ```
 
 Cleanup should support:
@@ -598,7 +598,7 @@ Cleanup should support:
 
 ---
 
-## 11. Ownership and Multiple `func start` Instances
+## 11. Ownership and Multiple `azfunc start` Instances
 
 The CLI must own only what it started.
 
@@ -606,13 +606,13 @@ The CLI must own only what it started.
 
 | State | Description | Shutdown behavior |
 | --- | --- | --- |
-| User-managed | Azurite was already running before `func start`. | Never stop it. |
+| User-managed | Azurite was already running before `azfunc start`. | Never stop it. |
 | CLI-owned native | Core Tools started an Azurite executable. | Stop when the last lease exits. |
 | CLI-owned Docker | Core Tools started an Azurite container. | Stop the container when the last lease exits. |
 
 ### 11.2 Lease file
 
-Core Tools should create a lease file for CLI-owned Azurite instances. The lease coordinates multiple `func start` processes for the same storage scope.
+Core Tools should create a lease file for CLI-owned Azurite instances. The lease coordinates multiple `azfunc start` processes for the same storage scope.
 
 Recommended location:
 
@@ -627,7 +627,7 @@ The lock metadata should include:
 - storage scope ID
 - endpoint tuple
 - process id of the Azurite owner
-- process id of each active `func start` lease holder
+- process id of each active `azfunc start` lease holder
 - startup mechanism (`native` or `docker`)
 - Docker container name, when applicable
 - data path
@@ -635,7 +635,7 @@ The lock metadata should include:
 
 ### 11.3 Same-scope sharing
 
-If a second `func start` detects a CLI-owned Azurite instance with matching storage scope ID, effective host ID, endpoint tuple, and data path:
+If a second `azfunc start` detects a CLI-owned Azurite instance with matching storage scope ID, effective host ID, endpoint tuple, and data path:
 
 1. Add a lease.
 2. Reuse the existing emulator.
@@ -648,7 +648,7 @@ If Core Tools detects an existing CLI-owned Azurite instance with the same endpo
 
 ### 11.4 Different-scope conflict
 
-If a `func start` detects a CLI-owned Azurite instance on the required ports for a different storage scope, Core Tools should not silently share the emulator because the data directory and host coordination scope belong to a different run context.
+If `azfunc start` detects a CLI-owned Azurite instance on the required ports for a different storage scope, the CLI should not silently share the emulator because the data directory and host coordination scope belong to a different run context.
 
 The CLI should fail with a clear message:
 
@@ -659,7 +659,7 @@ Project: C:\repo\OtherFunctionApp
 Host ID: mymachine-123456789
 Data:    C:\Users\me\.azure-functions\azurite\scopes\9d4e620a\data
 
-Stop that func start session, start your own Azurite instance, or configure AzureWebJobsStorage with different local endpoints.
+Stop that azfunc start session, start your own Azurite instance, or configure AzureWebJobsStorage with different local endpoints.
 ```
 
 User-managed Azurite is different: if the user started Azurite outside Core Tools, Core Tools may reuse it because the user has already chosen to provide a shared emulator.
@@ -710,7 +710,7 @@ Automatically selecting ports requires rewriting `AzureWebJobsStorage` for the h
 
 Azurite uses one workspace per process. Independent storage scopes require separate Azurite workspaces, which means separate Azurite processes and separate endpoint ports when runs overlap.
 
-Because v1 does not automatically choose alternate ports, only one CLI-owned storage scope can use the default `10000`-`10002` ports at a time. A second `func start` may share the existing Azurite process only when it matches the same storage scope. Otherwise, the CLI should fail with guidance to stop the existing run or configure explicit local endpoints on different ports.
+Because v1 does not automatically choose alternate ports, only one CLI-owned storage scope can use the default `10000`-`10002` ports at a time. A second `azfunc start` may share the existing Azurite process only when it matches the same storage scope. Otherwise, the CLI should fail with guidance to stop the existing run or configure explicit local endpoints on different ports.
 
 ### 12.5 Port conflict
 
@@ -758,7 +758,7 @@ For local configurations that are not manageable:
 ```text
 AzureWebJobsStorage points to a local storage emulator, but Core Tools cannot start this configuration automatically.
 
-Start Azurite with matching endpoints, then run func start again.
+Start Azurite with matching endpoints, then run azfunc start again.
 ```
 
 Include the endpoints that were expected.
@@ -798,7 +798,7 @@ Log file: <azuriteLogPath>
 - Core Tools should not upload or transmit Azurite logs.
 - The managed data directory may contain user test data and should never be deleted automatically.
 - The default managed data directory should live under the Core Tools user data root, not the project repository, to reduce accidental source-control commits.
-- `--disableTelemetry` should be passed when Core Tools starts Azurite so the developer's `func start` does not implicitly opt into separate Azurite telemetry.
+- `--disableTelemetry` should be passed when Core Tools starts Azurite so the developer's `azfunc start` does not implicitly opt into separate Azurite telemetry.
 
 ---
 
@@ -851,7 +851,7 @@ Use a local HTTP test server, not Azurite, for most tests:
 - Docker is not used when `docker info` fails.
 - CLI-owned native process is stopped when the last lease exits.
 - User-managed endpoint is not stopped.
-- Same-scope concurrent `func start` invocations share a CLI-owned emulator.
+- Same-scope concurrent `azfunc start` invocations share a CLI-owned emulator.
 - Same-project but different-host-ID scopes are not silently shared.
 - Different-scope CLI-owned emulator conflict is reported.
 - Managed scope metadata is created and `lastUsedUtc` is updated when a scope is used.
@@ -859,9 +859,9 @@ Use a local HTTP test server, not Azurite, for most tests:
 
 ### 16.4 Integration tests
 
-- `func start` with `UseDevelopmentStorage=true` starts native Azurite when available.
-- `func start` with `UseDevelopmentStorage=true` starts Docker Azurite when native Azurite is unavailable and Docker is available.
-- `func start --no-azurite` does not probe or start Azurite.
+- `azfunc start` with `UseDevelopmentStorage=true` starts native Azurite when available.
+- `azfunc start` with `UseDevelopmentStorage=true` starts Docker Azurite when native Azurite is unavailable and Docker is available.
+- `azfunc start --no-azurite` does not probe or start Azurite.
 - Port conflict produces a pre-host-launch error.
 - The Functions host starts successfully after managed Azurite is ready.
 
@@ -874,16 +874,16 @@ Use a local HTTP test server, not Azurite, for most tests:
 3. Should Core Tools expose first-class flags for side-by-side isolated local storage scopes, including explicit host ID and local endpoint ports?
 4. Should custom HTTP ports be auto-startable in v1 when all endpoint details are explicit?
 5. Should the CLI surface Azurite process output in `--verbose`, or keep all Azurite output file-only?
-6. Should the future cleanup command be Azurite-specific (`func azurite clean`) or part of a broader local storage command group (`func storage clean`)?
+6. Should the future cleanup command be Azurite-specific (`azfunc azurite clean`) or part of a broader local storage command group (`azfunc storage clean`)?
 
 ---
 
 ## 18. Success Criteria
 
-- `func start` with `AzureWebJobsStorage=UseDevelopmentStorage=true` starts successfully when Azurite is already running.
-- `func start` starts a project-local or PATH Azurite executable when no emulator is running.
-- `func start` starts Docker Azurite when no executable is available and Docker is running.
-- `func start` fails before host launch with actionable guidance when neither Azurite nor Docker is available.
+- `azfunc start` with `AzureWebJobsStorage=UseDevelopmentStorage=true` starts successfully when Azurite is already running.
+- `azfunc start` starts a project-local or PATH Azurite executable when no emulator is running.
+- `azfunc start` starts Docker Azurite when no executable is available and Docker is running.
+- `azfunc start` fails before host launch with actionable guidance when neither Azurite nor Docker is available.
 - Core Tools does not take a dependency on Azure Storage SDK packages for readiness checks.
 - Core Tools never stops a user-managed Azurite instance.
 - CLI-owned Azurite data and logs are written under the Core Tools user data root by default, scoped primarily by effective host ID and endpoint tuple.

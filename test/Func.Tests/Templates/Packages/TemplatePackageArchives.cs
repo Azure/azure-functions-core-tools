@@ -66,7 +66,7 @@ internal static class TemplatePackageArchives
         return output.ToArray();
     }
 
-    internal static async Task<byte[]> SignArchiveAsync(byte[] archive)
+    internal static async Task<(byte[] Archive, string AuthorFingerprint)> SignArchiveAsync(byte[] archive)
     {
         using var rootKey = RSA.Create(2048);
         var rootRequest = new CertificateRequest("CN=Template Tests Root", rootKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -106,6 +106,6 @@ internal static class TemplatePackageArchives
             await signed.AddSignatureAsync(signature, TestContext.Current.CancellationToken);
         }
 
-        return output.ToArray();
+        return (output.ToArray(), author.GetCertHashString(HashAlgorithmName.SHA256));
     }
 }

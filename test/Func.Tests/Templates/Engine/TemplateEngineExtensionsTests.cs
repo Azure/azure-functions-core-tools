@@ -25,7 +25,7 @@ public sealed class TemplateEngineExtensionsTests
                 "Internal": { "longName": "", "shortName": null, "isHidden": true },
                 "Other": { "isHidden": false, "alwaysShow": "false", "futureProperty": 42 },
               },
-              "UsageExamples": [ "func new --auth-level anonymous" ],
+              "UsageExamples": [ "azfunc new --auth-level anonymous" ],
               "IsHidden": "true",
               "futureProperty": {},
             }
@@ -36,7 +36,7 @@ public sealed class TemplateEngineExtensionsTests
         FuncTemplateHostData hostData = settings.ReadHostData(template);
 
         hostData.IsHidden.Should().BeTrue();
-        hostData.UsageExamples.Should().Equal("func new --auth-level anonymous");
+        hostData.UsageExamples.Should().Equal("azfunc new --auth-level anonymous");
         hostData.SymbolInfo.Should().BeEquivalentTo(new Dictionary<string, FuncTemplateSymbol>
         {
             ["AuthorizationLevel"] = new("AuthorizationLevel")

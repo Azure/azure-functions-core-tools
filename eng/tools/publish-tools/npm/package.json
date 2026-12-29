@@ -14,7 +14,7 @@
     "url": "https://github.com/Azure/azure-functions-core-tools.git"
   },
   "bin": {
-    "func": "lib/main.js",
+    "azfunc": "lib/main.js",
     "azfun": "lib/main.js",
     "azurefunctions": "lib/main.js"
   },

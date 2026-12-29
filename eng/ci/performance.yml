@@ -54,4 +54,4 @@ extends:
             sign: false
         - pwsh: |
             & ./perf/EndToEnd/run.ps1 -Runtime linux-x64 -OutputDirectory "$(Build.ArtifactStagingDirectory)/perf"
-          displayName: Benchmark self-contained func commands with Crank
+          displayName: Benchmark self-contained azfunc commands with Crank

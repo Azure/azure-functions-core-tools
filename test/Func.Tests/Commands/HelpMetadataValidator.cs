@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Common;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
@@ -13,7 +14,7 @@ internal sealed class HelpMetadataValidator
         ArgumentNullException.ThrowIfNull(root);
 
         List<string> violations = [];
-        InspectCommand(root, "func", violations);
+        InspectCommand(root, Constants.CliName, violations);
         return violations;
     }
 

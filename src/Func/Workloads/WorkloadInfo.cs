@@ -15,7 +15,7 @@ namespace Azure.Functions.Cli.Workloads;
 /// <param name="Aliases">User-facing tokens accepted by workload commands.</param>
 /// <param name="InstallDirectory">Package install directory under the workload home.</param>
 /// <param name="ContentRoot">Directory containing package payload files.</param>
-/// <param name="DisplayName">Human-readable name for <c>func workload list</c>.</param>
+/// <param name="DisplayName">Human-readable name for <c>azfunc workload list</c>.</param>
 /// <param name="Description">One-line workload description.</param>
 internal closed record WorkloadInfo(
     WorkloadKind Kind,
@@ -39,7 +39,7 @@ internal closed record WorkloadInfo(
 /// <param name="Aliases">User-facing tokens accepted by workload commands.</param>
 /// <param name="InstallDirectory">Package install directory under the workload home.</param>
 /// <param name="ContentRoot">Directory containing package payload files.</param>
-/// <param name="DisplayName">Human-readable name for <c>func workload list</c>.</param>
+/// <param name="DisplayName">Human-readable name for <c>azfunc workload list</c>.</param>
 /// <param name="Description">One-line workload description.</param>
 /// <param name="LoadContext">The assembly load context used to load the workload.</param>
 /// <param name="TemplateRoot">Absolute template root inside the package, or <c>null</c> when none is declared.</param>
@@ -67,7 +67,7 @@ internal sealed record RuntimeWorkloadInfo(
 /// <param name="Aliases">User-facing tokens accepted by workload commands.</param>
 /// <param name="InstallDirectory">Package install directory under the workload home.</param>
 /// <param name="ContentRoot">Directory containing package payload files.</param>
-/// <param name="DisplayName">Human-readable name for <c>func workload list</c>.</param>
+/// <param name="DisplayName">Human-readable name for <c>azfunc workload list</c>.</param>
 /// <param name="Description">One-line workload description.</param>
 internal sealed record ContentWorkloadInfo(
     string PackageId,
