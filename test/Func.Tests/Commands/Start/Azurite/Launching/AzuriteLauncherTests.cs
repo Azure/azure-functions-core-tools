@@ -1,14 +1,39 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 using Azure.Functions.Cli.Commands.Start.Host;
+using Azure.Functions.Cli.Common;
+using Microsoft.Extensions.Options;
+using Microsoft.Win32.SafeHandles;
 
 namespace Azure.Functions.Cli.Tests.Commands.Start.Azurite.Launching;
 
 public class AzuriteLauncherTests
 {
+    [Theory]
+    [InlineData("azfunc")]
+    [InlineData("./azfunc-link")]
+    public void CliEnvironmentOptions_ProcessHostArguments_AppHostInvocation_DoesNotPrependInvocationName(string invocationName)
+    {
+        string managedEntryPoint = Path.Combine(Path.GetTempPath(), "azfunc.dll");
+
+        CliEnvironmentOptions.GetProcessHostArguments([invocationName, "run"], managedEntryPoint).Should().BeEmpty();
+        CliEnvironmentOptions.GetProcessHostArguments([invocationName, "run"], string.Empty).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void CliEnvironmentOptions_ProcessHostArguments_RuntimeHostInvocation_PrependsOnlyManagedEntryPoint()
+    {
+        string managedEntryPoint = Path.Combine(Path.GetTempPath(), "azfunc.dll");
+
+        CliEnvironmentOptions.GetProcessHostArguments([managedEntryPoint, "run"], managedEntryPoint).Should().Equal(managedEntryPoint);
+    }
+
     [Fact]
     public async Task StartAsync_Native_RunsSentinel_ProducesStdout_AndStopsCleanly()
     {
@@ -81,7 +106,7 @@ public class AzuriteLauncherTests
     [Fact]
     public async Task StartAsync_Native_MissingExecutable_ThrowsAzuriteLaunchException()
     {
-        var launcher = new AzuriteLauncher();
+        AzuriteLauncher launcher = CreateLauncher();
         string missingPath = Path.Combine(Path.GetTempPath(), "definitely-not-a-real-azurite-" + Guid.NewGuid().ToString("N"));
 
         var request = new AzuriteLaunchRequest(
@@ -97,6 +122,116 @@ public class AzuriteLauncherTests
 
         ex.Mode.Should().Be(AzuriteLaunchMode.Native);
         ex.FileName.Should().Be(missingPath);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task StartAsync_NativeUnix_StreamsOutputAndReportsAzuriteExitCode()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+        {
+            Assert.Skip("The supervisor is Unix only.");
+            return;
+        }
+
+        using var temp = new TempDirectory();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        string path = Path.Combine(temp.Path, "test azurite");
+        await File.WriteAllTextAsync(path,
+            "#!/bin/sh\nprintf '%s\\n' \"$$\" \"$2\"\nprintf '%s\\n' 'sentinel stderr' >&2\nexit 42\n", timeout.Token);
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var request = new AzuriteLaunchRequest(AzuriteLaunchMode.Native, 10000, 10001, 10002, temp.Path, Path.Combine(temp.Path, "debug.log"), path);
+
+        await using IAzuriteProcess handle = await CreateLauncher().StartAsync(request, timeout.Token);
+        int exitCode = await handle.WaitForExitAsync(timeout.Token);
+
+        exitCode.Should().Be(42);
+        (await ReadLinesAsync(handle.ReadStdoutLinesAsync(timeout.Token), timeout.Token))
+            .Should().Equal(handle.ProcessId.ToString(CultureInfo.InvariantCulture), temp.Path);
+        (await ReadLinesAsync(handle.ReadStderrLinesAsync(timeout.Token), timeout.Token)).Should().Equal("sentinel stderr");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "Integration")]
+    public async Task UnixSupervisor_OwnerClosesPipe_StopsProcessGroup(bool killOwner)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), "The supervisor is Unix only.");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        SafeFileHandle.CreateAnonymousPipe(out SafeFileHandle readEnd, out SafeFileHandle writeEnd);
+        using var owner = new Process
+        {
+            StartInfo = new ProcessStartInfo("/bin/sh", ["-c", "read unused"])
+            {
+                RedirectStandardInput = true,
+                StandardOutputHandle = writeEnd,
+            },
+        };
+        using var supervisor = new Process
+        {
+            StartInfo = new ProcessStartInfo(GetProductExecutable(),
+                [UnixAzuriteSupervisor.InvocationArgument, "/bin/sh", "-c", "sleep 30 & printf '%s\\n' \"$!\"; wait"])
+            {
+                StartDetached = true,
+                StandardInputHandle = readEnd,
+                RedirectStandardOutput = true,
+            },
+        };
+
+        bool ownerStarted = false;
+        bool supervisorStarted = false;
+        int? azuritePid = null;
+        int? descendantPid = null;
+        bool stopped = false;
+        try
+        {
+            using (readEnd)
+            using (writeEnd)
+            {
+                ownerStarted = owner.Start();
+                ownerStarted.Should().BeTrue();
+                supervisorStarted = supervisor.Start();
+                supervisorStarted.Should().BeTrue();
+            }
+
+            azuritePid = await ReadPidAsync(supervisor.StandardOutput, timeout.Token);
+            descendantPid = await ReadPidAsync(supervisor.StandardOutput, timeout.Token);
+            if (killOwner)
+            {
+                owner.Kill();
+            }
+            else
+            {
+                owner.StandardInput.BaseStream.Dispose();
+            }
+
+            await owner.WaitForExitAsync(timeout.Token);
+            await supervisor.WaitForExitAsync(timeout.Token);
+            await WaitForStoppedAsync(azuritePid.Value, timeout.Token);
+            await WaitForStoppedAsync(descendantPid.Value, timeout.Token);
+            stopped = true;
+        }
+        finally
+        {
+            if (ownerStarted && !owner.HasExited)
+            {
+                owner.Kill();
+            }
+
+            if (!stopped)
+            {
+                if (supervisorStarted && !supervisor.HasExited)
+                {
+                    supervisor.Kill(entireProcessTree: true);
+                }
+
+                KillIfRunning(descendantPid);
+                KillIfRunning(azuritePid);
+            }
+        }
     }
 
     [Fact]
@@ -194,6 +329,85 @@ public class AzuriteLauncherTests
         var process = new System.Diagnostics.Process { StartInfo = psi };
         process.Start().Should().BeTrue();
         return process;
+    }
+
+    private static AzuriteLauncher CreateLauncher() =>
+        new(Options.Create(new CliEnvironmentOptions
+        {
+            ProcessPath = GetProductExecutable(),
+            ProcessHostArguments = [],
+        }));
+
+    private static string GetProductExecutable()
+    {
+        string assemblyPath = typeof(AzuriteLauncherTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(attribute => attribute.Key == "CliProductAssemblyPath").Value
+            ?? throw new InvalidOperationException("The test build did not record the CLI product output.");
+        return Path.ChangeExtension(assemblyPath, OperatingSystem.IsWindows() ? ".exe" : null);
+    }
+
+    private static async Task<string[]> ReadLinesAsync(IAsyncEnumerable<string> lines, CancellationToken cancellationToken)
+    {
+        List<string> result = [];
+        await foreach (string line in lines.WithCancellation(cancellationToken))
+        {
+            result.Add(line);
+        }
+
+        return [.. result];
+    }
+
+    private static async Task<int> ReadPidAsync(StreamReader reader, CancellationToken cancellationToken)
+    {
+        string? line = await reader.ReadLineAsync(cancellationToken);
+        int.TryParse(line, NumberStyles.None, CultureInfo.InvariantCulture, out int pid).Should().BeTrue($"expected a PID, got '{line}'");
+        pid.Should().BePositive();
+        return pid;
+    }
+
+    private static async Task WaitForStoppedAsync(int pid, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            // An orphaned child can remain a zombie until the system reaps it.
+            using var ps = Process.Start(new ProcessStartInfo("/bin/ps", ["-o", "stat=", "-p", pid.ToString(CultureInfo.InvariantCulture)])
+            {
+                RedirectStandardOutput = true,
+            }) ?? throw new InvalidOperationException("Failed to query process state.");
+            string state = (await ps.StandardOutput.ReadToEndAsync(cancellationToken)).TrimStart();
+            await ps.WaitForExitAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(state) || state.StartsWith('Z'))
+            {
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken);
+        }
+    }
+
+    private static void KillIfRunning(int? pid)
+    {
+        if (pid is not int processId)
+        {
+            return;
+        }
+
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            if (!process.HasExited)
+            {
+                process.Kill();
+            }
+        }
+        catch (ArgumentException)
+        {
+            // The process has already been reaped.
+        }
+        catch (InvalidOperationException)
+        {
+            // The process exited before it could be signaled.
+        }
     }
 
     private static (string FileName, string CommandText) GetEchoSleepSentinel()

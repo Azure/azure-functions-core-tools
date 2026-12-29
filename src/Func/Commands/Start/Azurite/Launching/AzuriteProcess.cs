@@ -10,13 +10,12 @@ using Azure.Functions.Cli.Commands.Start.Host;
 namespace Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 
 /// <summary>
-/// Wraps a launched <see cref="Process"/> and exposes line-buffered stdout and
-/// stderr streams plus stop/dispose semantics. Used for both native Azurite
-/// and the <c>docker run</c> parent process.
+/// Wraps the native Azurite process, Unix supervisor, or Docker client.
 /// </summary>
 internal sealed class AzuriteProcess : IAzuriteProcess
 {
     private static readonly TimeSpan _dockerStopTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan _supervisorStopTimeout = TimeSpan.FromSeconds(5);
 
     private readonly Process _process;
     private readonly AzuriteLaunchMode _mode;
@@ -26,13 +25,16 @@ internal sealed class AzuriteProcess : IAzuriteProcess
     private readonly Channel<string> _stderr;
     private readonly object _stopLock = new();
     private readonly WindowsProcessJob? _job;
+    private readonly Stream? _lifetimePipe;
+    private int? _supervisedProcessId;
     private Task? _stopTask;
     private int _disposed;
 
-    public AzuriteProcess(Process process, AzuriteLaunchMode mode, string? containerName = null, string dockerCommand = "docker")
+    public AzuriteProcess(Process process, AzuriteLaunchMode mode, string? containerName = null, string dockerCommand = "docker", bool supervised = false)
     {
         _process = process ?? throw new ArgumentNullException(nameof(process));
         _mode = mode;
+        _lifetimePipe = supervised ? _process.StandardInput.BaseStream : null;
 
         // Like the host, native Azurite runs in a kill-on-close job on Windows, so it stops even when azfunc exits
         // without disposing it (a second Ctrl+C, a crash or a killed azfunc). It runs in its own hidden console, so
@@ -57,21 +59,28 @@ internal sealed class AzuriteProcess : IAzuriteProcess
 
         _process.OutputDataReceived += OnStdoutLine;
         _process.ErrorDataReceived += OnStderrLine;
-        _process.Exited += OnExited;
-        _process.EnableRaisingEvents = true;
 
         _process.BeginOutputReadLine();
         _process.BeginErrorReadLine();
-
-        // If the process already exited between Start and event hookup, close
-        // the channels so async readers don't hang.
-        if (_process.HasExited)
-        {
-            CompleteChannels();
-        }
     }
 
-    public int ProcessId => _process.Id;
+    public int ProcessId => _supervisedProcessId ?? _process.Id;
+
+    internal async Task WaitForSupervisedLaunchAsync(string fileName, CancellationToken cancellationToken)
+    {
+        string? status = null;
+        if (await _stdout.Reader.WaitToReadAsync(cancellationToken))
+        {
+            _stdout.Reader.TryRead(out status);
+        }
+
+        if (!int.TryParse(status, NumberStyles.None, CultureInfo.InvariantCulture, out int processId) || processId <= 0)
+        {
+            throw new AzuriteLaunchException(_mode, fileName, status ?? "The Azurite supervisor exited before reporting startup.");
+        }
+
+        _supervisedProcessId = processId;
+    }
 
     // For tests only: reports whether the kill-on-close job was assigned. Don't build behavior on it.
     internal bool StopsWhenFuncExits => _job is not null;
@@ -127,7 +136,6 @@ internal sealed class AzuriteProcess : IAzuriteProcess
 
         _process.OutputDataReceived -= OnStdoutLine;
         _process.ErrorDataReceived -= OnStderrLine;
-        _process.Exited -= OnExited;
         CompleteChannels();
         _job?.Dispose();
         _process.Dispose();
@@ -135,28 +143,29 @@ internal sealed class AzuriteProcess : IAzuriteProcess
 
     private async Task StopCoreAsync(CancellationToken cancellationToken)
     {
-        if (_process.HasExited)
-        {
-            CompleteChannels();
-            return;
-        }
+        using CancellationTokenSource? supervisorTimeout = _lifetimePipe is null
+            ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        supervisorTimeout?.CancelAfter(_supervisorStopTimeout);
 
-        if (_mode == AzuriteLaunchMode.Docker && !string.IsNullOrEmpty(_containerName))
+        if (_lifetimePipe is not null)
         {
-            await TryGracefulDockerStopAsync(cancellationToken);
+            // Closing the pipe lets the supervisor stop its own group, even during startup.
+            _lifetimePipe.Dispose();
         }
-
-        if (!_process.HasExited)
+        else if (!_process.HasExited)
         {
-            // Native v1 behaviour: force-kill the process tree. SIGTERM is not
-            // exposed by .NET's Process API without P/Invoke; we may add a
-            // graceful Unix shutdown path later.
+            if (_mode == AzuriteLaunchMode.Docker && !string.IsNullOrEmpty(_containerName))
+            {
+                await TryGracefulDockerStopAsync(cancellationToken);
+            }
+
             TryKillTree(_process);
         }
 
         try
         {
-            await _process.WaitForExitAsync(cancellationToken);
+            await _process.WaitForExitAsync(supervisorTimeout?.Token ?? cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -242,6 +251,10 @@ internal sealed class AzuriteProcess : IAzuriteProcess
         {
             _stdout.Writer.TryWrite(e.Data);
         }
+        else
+        {
+            _stdout.Writer.TryComplete();
+        }
     }
 
     private void OnStderrLine(object sender, DataReceivedEventArgs e)
@@ -250,11 +263,10 @@ internal sealed class AzuriteProcess : IAzuriteProcess
         {
             _stderr.Writer.TryWrite(e.Data);
         }
-    }
-
-    private void OnExited(object? sender, EventArgs e)
-    {
-        CompleteChannels();
+        else
+        {
+            _stderr.Writer.TryComplete();
+        }
     }
 
     private void CompleteChannels()
