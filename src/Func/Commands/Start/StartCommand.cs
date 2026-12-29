@@ -487,7 +487,8 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             ParseAutoExit(Environment.GetEnvironmentVariable("FUNC_DEMO_AUTOEXIT")),
             parseResult.GetValue(NoAzuriteOption),
             BuildStackHostConfigurations(parseResult),
-            parseResult.GetValue(AddressOption) ?? hostStartupOptions.Address);
+            parseResult.GetValue(AddressOption) ?? hostStartupOptions.Address,
+            IsVerbose(parseResult));
 
     private IReadOnlyDictionary<IProjectStack, StartHostConfiguration> BuildStackHostConfigurations(ParseResult parseResult)
     {
