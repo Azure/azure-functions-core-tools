@@ -8,6 +8,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Templates.Packages;
 using Azure.Functions.Cli.Tests.Update;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -289,11 +290,16 @@ public sealed class TemplateSearchCatalogTests : IDisposable
     [InlineData(IndexUrl, IndexUrl)]
     public void Options_UseEnvironmentIndexUrlOrDefault(string? configured, string expected)
     {
-        var environment = Substitute.For<IProcessEnvironment>();
-        environment.Get(TemplateSearchOptionsSetup.IndexUrlEnvironmentVariable).Returns(configured);
+        ICliConfigurationProvider configurationProvider = Substitute.For<ICliConfigurationProvider>();
+        configurationProvider.GetEnvironmentConfiguration(Arg.Any<string[]>()).Returns(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["TEMPLATES_SEARCH_INDEX_URL"] = configured,
+            })
+            .Build());
         var options = new TemplateSearchOptions();
 
-        new TemplateSearchOptionsSetup(environment).Configure(options);
+        new TemplateSearchOptionsSetup(configurationProvider).Configure(options);
 
         options.IndexUrl.Should().Be(expected);
     }

@@ -1585,7 +1585,7 @@ public class NewAppCommandTests : IAsyncLifetime
 
         // The CLI's startup configuration loader can reject invalid JSON before init runs.
         Action loadStartupConfiguration = () => new CliConfigurationProvider(
-            new LocalSettingsProvider(new SystemFileSystem()), new DirectoryInfo(Path.Combine(directory.Path, "user")))
+            new LocalSettingsProvider(new SystemFileSystem()), new DirectoryInfo(Path.Combine(directory.Path, "user")), new ProcessEnvironment())
             .GetProjectConfiguration(projectDirectory);
         if (isValidJson)
         {

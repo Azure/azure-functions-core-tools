@@ -2,9 +2,11 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Templates.Packages;
 using Azure.Functions.Cli.Tests.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using NuGet.Packaging.Core;
@@ -33,18 +35,20 @@ public sealed class TemplateCatalogTests
     [Fact]
     public void Options_UseOnlyTemplateSource()
     {
-        var environment = Substitute.For<IProcessEnvironment>();
-        environment.Get("FUNC_CLI_TEMPLATES_SOURCE").Returns("https://templates.test/v3/index.json");
-        environment.Get("FUNC_CLI_WORKLOADS_SOURCE").Returns("https://workloads.test/v3/index.json");
-        environment.Get("FUNC_CLI_WORKLOADS_PRERELEASE").Returns("true");
+        ICliConfigurationProvider configurationProvider = Substitute.For<ICliConfigurationProvider>();
+        configurationProvider.GetEnvironmentConfiguration(Arg.Any<string[]>()).Returns(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["TEMPLATES_SOURCE"] = "https://templates.test/v3/index.json",
+                ["WORKLOADS_SOURCE"] = "https://workloads.test/v3/index.json",
+                ["WORKLOADS_PRERELEASE"] = "true",
+            })
+            .Build());
         var options = new TemplateCatalogOptions();
 
-        new TemplateCatalogOptionsSetup(environment).Configure(options);
+        new TemplateCatalogOptionsSetup(configurationProvider).Configure(options);
 
         options.Source.Should().Be("https://templates.test/v3/index.json");
-        environment.Received(1).Get("FUNC_CLI_TEMPLATES_SOURCE");
-        environment.DidNotReceive().Get("FUNC_CLI_WORKLOADS_SOURCE");
-        environment.DidNotReceive().Get("FUNC_CLI_WORKLOADS_PRERELEASE");
     }
 
     [Fact]

@@ -399,6 +399,7 @@ The telemetry instrumentation key is injected at build time via `eng/build/Telem
 
 The CLI persists configuration, profiles, caches, the version-check stamp, workloads, and the template engine hive under a single CLI home directory. By default this is `~/.azure-functions/`.
 
+- Project-aware host settings bind from the effective configuration: CLI environment variables, user `config.json`, project `local.settings.json`, and project `.func/config.json` in increasing precedence, followed by explicit command-line options. CLI-wide service overrides bind from an environment-only configuration view, so project files cannot redirect template search, package feeds, workload discovery, or update/profile endpoints.
 - **Override**: set `FUNC_CLI_HOME` to an absolute path to relocate the entire home (handy for sandboxed CI, devcontainers, or per-user installs that can't write the user profile).
 - The env var is read directly (not via `IConfiguration`) so host config, global config, or project `.func/config.json` can't redirect it.
 - `FUNC_CLI_WORKLOADS_HOME` overrides the workloads root independently of `FUNC_CLI_HOME`.

@@ -15,6 +15,8 @@ namespace Azure.Functions.Cli.Hosting;
 /// </summary>
 internal static class ProfileRegistration
 {
+    private const string CdnBaseUrlConfigurationKey = "PROFILES_CDN_BASE_URL";
+
     public static IServiceCollection AddProfiles(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -26,9 +28,10 @@ internal static class ProfileRegistration
         services.AddSingleton<IProfileSource, UserProfileSource>();
 
         services.AddOptions<RemoteProfileOptions>()
-            .Configure(opts =>
+            .Configure<ICliConfigurationProvider>((opts, configurationProvider) =>
             {
-                string? overrideUrl = Environment.GetEnvironmentVariable(Constants.ProfilesCdnBaseUrlEnvironmentVariable);
+                string? overrideUrl = configurationProvider
+                    .GetEnvironmentConfiguration(Constants.ProfilesCdnBaseUrlEnvironmentVariable)[CdnBaseUrlConfigurationKey];
                 if (!string.IsNullOrWhiteSpace(overrideUrl))
                 {
                     if (!Uri.TryCreate(overrideUrl, UriKind.Absolute, out Uri? parsed) ||
