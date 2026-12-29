@@ -26,6 +26,10 @@ internal class NuGetProtocolSourceClient(SourceRepository repository)
     // Limit unverified inventory to the size of one maximum-size nuget.org search page.
     private const int MaxClientFilteredHits = 1000;
 
+    // Feeds without package-type filtering are limited to first-party workloads so discovery
+    // doesn't read the manifest of every package on a large feed or upstream proxy.
+    private const string ClientFilteredPackagePrefix = "Azure.Functions.Cli";
+
     private readonly SourceRepository _repository = repository ?? throw new ArgumentNullException(nameof(repository));
 
     public PackageSource Source => _repository.PackageSource;
@@ -44,7 +48,8 @@ internal class NuGetProtocolSourceClient(SourceRepository repository)
 
         bool useServerFilter = typedSearchUrl is not null;
         Uri? packageBaseUrl = useServerFilter ? null : serviceIndex?.GetServiceEntryUri("PackageBaseAddress/3.0.0");
-        CatalogSearchQuery page = query;
+        bool restrictToCliPrefix = !useServerFilter && string.IsNullOrWhiteSpace(query.Filter);
+        CatalogSearchQuery page = restrictToCliPrefix ? query with { Filter = ClientFilteredPackagePrefix } : query;
         bool includePrerelease = query.IncludePrerelease == true;
         bool hasUnconfirmedHits = false;
         HashSet<string> visited = [with(StringComparer.OrdinalIgnoreCase)];
@@ -72,6 +77,11 @@ internal class NuGetProtocolSourceClient(SourceRepository repository)
             foreach ((CatalogSearchResult hit, bool hasWorkloadType) in ParseV3Hits(raw, Source))
             {
                 if (!visited.Add(hit.PackageId) || (!allVersions && !includePrerelease && hit.LatestVersion.IsPrerelease))
+                {
+                    continue;
+                }
+
+                if (restrictToCliPrefix && !HasClientFilteredPrefix(hit.PackageId))
                 {
                     continue;
                 }
@@ -116,6 +126,11 @@ internal class NuGetProtocolSourceClient(SourceRepository repository)
             page = page with { Skip = next };
         }
     }
+
+    private static bool HasClientFilteredPrefix(string packageId)
+        => packageId.Length > ClientFilteredPackagePrefix.Length
+            && packageId[ClientFilteredPackagePrefix.Length] == '.'
+            && packageId.StartsWith(ClientFilteredPackagePrefix, StringComparison.OrdinalIgnoreCase);
 
     private async Task<bool> IsWorkloadVersionAsync(Uri? packageBaseUrl, string id, NuGetVersion version, CancellationToken cancellationToken)
     {
