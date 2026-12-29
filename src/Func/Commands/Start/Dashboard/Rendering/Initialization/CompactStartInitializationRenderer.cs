@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Spectre.Console;
@@ -24,6 +25,7 @@ internal sealed class CompactStartInitializationRenderer(
     private readonly Lock _stateLock = new();
     private readonly SemaphoreSlim _redrawSignal = new(initialCount: 0, maxCount: int.MaxValue);
     private readonly List<StepState> _steps = [];
+    private readonly List<StartInitializationLogEvent> _warnings = [];
     private StepState? _activeStep;
     private CancellationTokenSource? _liveCts;
     private Task? _liveTask;
@@ -176,10 +178,15 @@ internal sealed class CompactStartInitializationRenderer(
         }
 
         step.TotalLogLineCount++;
-        step.LogLines.Enqueue(log.Line);
+        step.LogLines.Enqueue(log);
         while (step.LogLines.Count > StepState.LogTailCapacity)
         {
             step.LogLines.Dequeue();
+        }
+
+        if (log.Severity == FunctionsReportSeverity.Warning)
+        {
+            _warnings.Add(log);
         }
     }
 
@@ -265,7 +272,9 @@ internal sealed class CompactStartInitializationRenderer(
     private IRenderable BuildLayout(bool advanceSpinner = false)
     {
         StepSnapshot[] steps;
+        StartInitializationLogEvent[] warnings;
         int spinnerFrameIndex;
+        bool hasFailure;
         lock (_stateLock)
         {
             if (advanceSpinner)
@@ -287,6 +296,8 @@ internal sealed class CompactStartInitializationRenderer(
                     step.TotalLogLineCount,
                     [.. step.LogLines]))
             ];
+            hasFailure = _hasFailure;
+            warnings = hasFailure ? [.. _warnings] : [];
         }
 
         List<IRenderable> rows =
@@ -299,9 +310,18 @@ internal sealed class CompactStartInitializationRenderer(
         foreach (StepSnapshot step in steps)
         {
             rows.Add(new Markup(BuildStepMarkup(step, spinnerFrameIndex)));
-            foreach (string logRow in BuildLogRows(step))
+            foreach (string logRow in BuildLogRows(step, hasFailure))
             {
                 rows.Add(new Markup(logRow));
+            }
+        }
+
+        if (hasFailure && warnings.Length > 0)
+        {
+            rows.Add(new Markup(Styled("Startup warnings", Theme.Warning)));
+            foreach (StartInitializationLogEvent warning in warnings)
+            {
+                rows.Add(new Markup(FormatWarningRow($"{warning.StepId}: {warning.Line}")));
             }
         }
 
@@ -340,7 +360,7 @@ internal sealed class CompactStartInitializationRenderer(
         }
     }
 
-    private IEnumerable<string> BuildLogRows(StepSnapshot step)
+    private IEnumerable<string> BuildLogRows(StepSnapshot step, bool hasFailure)
     {
         if (step.TotalLogLineCount == 0)
         {
@@ -356,23 +376,35 @@ internal sealed class CompactStartInitializationRenderer(
 
         // While the step is still running (or has failed), show the tail of the log with a connecting
         // gutter and anchor it with a corner-glyph footer carrying the running line count.
-        foreach (string line in step.LogLines)
+        foreach (StartInitializationLogEvent log in step.LogLines)
         {
-            yield return $"  [dim]{LogGutter} {Markup.Escape(TruncateToWidth(line))}[/]";
+            if (hasFailure && log.Severity == FunctionsReportSeverity.Warning)
+            {
+                continue;
+            }
+
+            yield return FormatLogRow(log);
         }
 
         yield return $"  [dim]{LogSummaryPrefix} {FormatLineCount(step.TotalLogLineCount)}[/]";
     }
 
+    private string FormatLogRow(StartInitializationLogEvent log)
+        => log.Severity == FunctionsReportSeverity.Warning
+            ? FormatWarningRow(log.Line)
+            : $"  [dim]{LogGutter} {Markup.Escape(TruncateToWidth(log.Line))}[/]";
+
+    private string FormatWarningRow(string line)
+        => $"  [dim]{LogGutter}[/] {Styled("[warn]", Theme.Warning)} {Markup.Escape(TruncateToWidth(line, "[warn] ".Length))}";
+
     private static string FormatLineCount(int count)
         => count == 1 ? "1 line" : $"{count} lines";
 
-    private string TruncateToWidth(string line)
+    private string TruncateToWidth(string line, int prefixWidth = 0)
     {
-        // Account for the two-space indent, the gutter glyph, and the trailing space before the text so a
-        // long line is clipped instead of wrapping onto the next row, which would break the gutter column.
+        // Reserve the indent, gutter, trailing space, and any severity label so log text cannot wrap.
         const int gutterWidth = 4;
-        int available = _console.Profile.Width - gutterWidth;
+        int available = _console.Profile.Width - gutterWidth - prefixWidth;
         if (available <= 0)
         {
             return string.Empty;
@@ -499,7 +531,7 @@ internal sealed class CompactStartInitializationRenderer(
 
         public string? Result { get; internal set; }
 
-        public Queue<string> LogLines { get; } = [];
+        public Queue<StartInitializationLogEvent> LogLines { get; } = [];
 
         public int TotalLogLineCount { get; set; }
     }
@@ -513,5 +545,5 @@ internal sealed class CompactStartInitializationRenderer(
         string? Message,
         string? Result,
         int TotalLogLineCount,
-        IReadOnlyList<string> LogLines);
+        IReadOnlyList<StartInitializationLogEvent> LogLines);
 }
