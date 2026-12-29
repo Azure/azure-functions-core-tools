@@ -20,7 +20,11 @@ Existing lock files can still affect restoration and later package-manager
 detection.
 
 For pip, create a Python virtual environment, install `requirements.txt`, and run
-`azfunc run`.
+`azfunc run`. With `requirements.txt` present, `azfunc run --offline` requires a
+working virtual environment, such as a project-local `.venv` or an activated
+environment. It skips dependency synchronization and does not check whether
+installed packages match `requirements.txt`. Run `azfunc run` without `--offline`
+to prepare or update the environment.
 
 For uv, the template generates `pyproject.toml` and `.python-version` and runs `uv sync`.
 The default pin is Python 3.15, supported by the worker on all platforms.

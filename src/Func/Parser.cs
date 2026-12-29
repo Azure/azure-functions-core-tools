@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using System.CommandLine.Help;
+using System.CommandLine.Invocation;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.New;
@@ -97,12 +98,142 @@ internal static class Parser
 
         ParseResult result = rootCommand.Parse(arguments, configuration);
         result = ReparseNewTemplateRoute(rootCommand, result, originalTokens, configuration);
+        result = ValidateOptionLikeArguments(rootCommand, result, originalTokens, configuration);
         if (result.CommandResult.Command is FuncCliCommand command && ReferenceEquals(result.Action, command.Action))
         {
             command.ValidateParseResult(result, originalTokens);
         }
 
         return result;
+    }
+
+    private static ParseResult ValidateOptionLikeArguments(
+        RootCommand rootCommand,
+        ParseResult parseResult,
+        IReadOnlyList<string> originalTokens,
+        ParserConfiguration configuration)
+    {
+        if (parseResult.CommandResult.Command is not FuncCliCommand command
+            || (parseResult.Action is not ParseErrorAction && !ReferenceEquals(parseResult.Action, command.Action))
+            || !command.TreatUnmatchedTokensAsErrors)
+        {
+            return parseResult;
+        }
+
+        List<(CommandResult Scope, Token Token)>? optionLikeArguments = null;
+        for (CommandResult? scope = parseResult.CommandResult; scope is not null; scope = scope.Parent as CommandResult)
+        {
+            if (!scope.Command.TreatUnmatchedTokensAsErrors)
+            {
+                continue;
+            }
+
+            foreach (ArgumentResult argumentResult in scope.Children.OfType<ArgumentResult>())
+            {
+                foreach (Token token in argumentResult.Tokens)
+                {
+                    if (token.Value.Length > 1 && token.Value[0] == '-'
+                        && !IsNegativeNumericValue(argumentResult.Argument, token.Value))
+                    {
+                        (optionLikeArguments ??= []).Add((scope, token));
+                    }
+                }
+            }
+        }
+
+        if (optionLikeArguments is null)
+        {
+            return parseResult;
+        }
+
+        HashSet<Token> tokensBeforeTerminator = [with(ReferenceEqualityComparer.Instance)];
+        foreach (Token token in parseResult.Tokens)
+        {
+            if (token.Type == TokenType.DoubleDash)
+            {
+                break;
+            }
+
+            tokensBeforeTerminator.Add(token);
+        }
+
+        List<string> errors = [];
+        foreach ((CommandResult scope, Token token) in optionLikeArguments)
+        {
+            if (tokensBeforeTerminator.Contains(token))
+            {
+                int valueSeparator = token.Value.IndexOfAny(['=', ':']);
+                string optionName = valueSeparator < 0 ? token.Value : token.Value[..valueSeparator];
+                if (!IsKnownOption(scope, optionName))
+                {
+                    string error = $"Unrecognized option '{optionName}'.";
+                    if (!parseResult.Errors.Any(existing => existing.Message == error))
+                    {
+                        errors.Add(error);
+                    }
+                }
+            }
+        }
+
+        if (errors.Count == 0)
+        {
+            return parseResult;
+        }
+
+        if (parseResult.Action is ParseErrorAction && parseResult.Errors.Count > 0)
+        {
+            // An existing error result already shares the parser's diagnostic list and won't dispatch the command.
+            AddErrors(parseResult.CommandResult);
+            return parseResult;
+        }
+
+        // Only the selected command runs command validators. Report ancestor errors there too.
+        Action<CommandResult> validator = AddErrors;
+        command.Validators.Add(validator);
+        try
+        {
+            return rootCommand.Parse(originalTokens, configuration);
+        }
+        finally
+        {
+            command.Validators.Remove(validator);
+        }
+
+        void AddErrors(CommandResult result)
+        {
+            foreach (string error in errors)
+            {
+                result.AddError(error);
+            }
+        }
+    }
+
+    private static bool IsKnownOption(CommandResult scope, string name)
+    {
+        for (CommandResult? current = scope; current is not null; current = current.Parent as CommandResult)
+        {
+            foreach (Option option in current.Command.Options)
+            {
+                if ((current == scope || option.Recursive) && (option.Name == name || option.Aliases.Contains(name)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsNegativeNumericValue(Argument argument, string value)
+    {
+        Type type = Nullable.GetUnderlyingType(argument.ValueType) ?? argument.ValueType;
+        return (type == typeof(sbyte) && sbyte.TryParse(value, out _))
+            || (type == typeof(short) && short.TryParse(value, out _))
+            || (type == typeof(int) && int.TryParse(value, out _))
+            || (type == typeof(long) && long.TryParse(value, out _))
+            || (type == typeof(float) && float.TryParse(value, out _))
+            || (type == typeof(double) && double.TryParse(value, out _))
+            || (type == typeof(decimal) && decimal.TryParse(value, out _));
     }
 
     /// <summary>
