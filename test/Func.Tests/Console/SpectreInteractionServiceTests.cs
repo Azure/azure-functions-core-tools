@@ -125,6 +125,24 @@ public class SpectreInteractionServiceTests
             $"Version: 4.30.0{Environment.NewLine}");
     }
 
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [InlineData("\r")]
+    public void WriteDefinitionList_AccessibleOutput_KeepsMultilineDescriptionsOnOneLabeledRow(string lineEnding)
+    {
+        using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        using var stderr = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr, accessibleOutput: true);
+
+        service.WriteDefinitionList([new("Description", $"HTTP trigger{lineEnding}Runs on request")]);
+        service.WriteDefinitionList([new("--name", $"Function name{lineEnding}Required")], "Option", "Description");
+
+        stdout.Output.Should().Be(
+            $"Description: HTTP trigger; Runs on request{Environment.NewLine}" +
+            $"Option: --name, Description: Function name; Required{Environment.NewLine}");
+    }
+
     [Fact]
     public void WriteDefinitionList_WithHeadings_DefaultOutputIsUnchanged()
     {

@@ -150,7 +150,7 @@ internal class SpectreInteractionService : IInteractionService
         {
             foreach (DefinitionItem item in items)
             {
-                WriteRawLine($"{item.Label}: {item.Description}");
+                WriteRawLine($"{NormalizeAccessibleValue(item.Label)}: {NormalizeAccessibleValue(item.Description)}");
             }
 
             return;
@@ -217,7 +217,10 @@ internal class SpectreInteractionService : IInteractionService
     }
 
     private static string FormatAccessibleRow(string[] headings, string[] values) =>
-        string.Join(", ", headings.Zip(values, (heading, value) => $"{heading}: {value?.ReplaceLineEndings("; ")}"));
+        string.Join(", ", headings.Zip(values, (heading, value) => $"{heading}: {NormalizeAccessibleValue(value)}"));
+
+    // Screen readers lose the row label on continuation lines, so keep each labeled value on one line.
+    private static string? NormalizeAccessibleValue(string? value) => value?.ReplaceLineEndings("; ");
 
     public void WriteJson(object value)
     {
