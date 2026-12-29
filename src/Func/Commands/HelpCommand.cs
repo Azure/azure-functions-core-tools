@@ -91,7 +91,7 @@ internal class HelpCommand : FuncCliCommand
         {
             _interaction.WriteSectionHeader("Commands");
             _interaction.WriteBlankLine();
-            _interaction.WriteDefinitionList(commands);
+            _interaction.WriteDefinitionList(commands, "Command", "Description");
             _interaction.WriteBlankLine();
         }
 
@@ -102,9 +102,10 @@ internal class HelpCommand : FuncCliCommand
             .Select(o => new DefinitionItem(FormatOptionName(o), o.Description ?? string.Empty))
             .Append(new DefinitionItem("--help, -h", "Show help information"))
             .Append(new DefinitionItem("--version", "Display the current version"));
-        _interaction.WriteDefinitionList(options);
+        _interaction.WriteDefinitionList(options, "Option", "Description");
         _interaction.WriteBlankLine();
 
+        _interaction.WriteHint($"For screen-reader friendly output, set {Constants.AccessibleOutputEnvironmentVariable}=1.");
         _interaction.WriteLine(l => l.Muted($"Documentation: {Constants.DocsUrl}"));
         _interaction.WriteBlankLine();
 
@@ -247,7 +248,7 @@ internal class HelpCommand : FuncCliCommand
         _interaction.WriteSectionHeader("Arguments");
         _interaction.WriteBlankLine();
         _interaction.WriteDefinitionList(
-            args.Select(a => new DefinitionItem(FormatArgumentName(a), a.Description ?? string.Empty)));
+            args.Select(a => new DefinitionItem(FormatArgumentName(a), a.Description ?? string.Empty)), "Argument", "Description");
         _interaction.WriteBlankLine();
     }
 
@@ -266,7 +267,7 @@ internal class HelpCommand : FuncCliCommand
         _interaction.WriteSectionHeader("Commands");
         _interaction.WriteBlankLine();
         _interaction.WriteDefinitionList(
-            subcommands.Select(c => new DefinitionItem(c.Name, c.Description ?? string.Empty)));
+            subcommands.Select(c => new DefinitionItem(c.Name, c.Description ?? string.Empty)), "Command", "Description");
         _interaction.WriteBlankLine();
     }
 
@@ -285,7 +286,7 @@ internal class HelpCommand : FuncCliCommand
         _interaction.WriteSectionHeader(title);
         _interaction.WriteBlankLine();
         _interaction.WriteDefinitionList(
-            options.Select(o => new DefinitionItem(FormatOptionName(o), o.Description ?? string.Empty)));
+            options.Select(o => new DefinitionItem(FormatOptionName(o), o.Description ?? string.Empty)), "Option", "Description");
         _interaction.WriteBlankLine();
     }
 

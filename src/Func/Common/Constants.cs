@@ -63,6 +63,12 @@ internal static class Constants
     public const string ProfilesCdnBaseUrlEnvironmentVariable = "FUNC_CLI_PROFILES_CDN_BASE_URL";
 
     /// <summary>
+    /// Environment variable that, when set to <c>1</c>, writes tables and definition lists as labeled
+    /// lines so screen readers keep column context.
+    /// </summary>
+    public const string AccessibleOutputEnvironmentVariable = "FUNC_CLI_ACCESSIBLE_OUTPUT";
+
+    /// <summary>
     /// The default NuGet feed URL and display name, injected at build time via the <c>DefaultNugetSource</c> and
     /// <c>DefaultNugetSourceName</c> MSBuild properties.
     /// </summary>

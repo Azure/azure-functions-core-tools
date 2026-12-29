@@ -10,9 +10,9 @@ namespace Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 /// explicit flags + auto-detection. Mode selection rules (locked in the
 /// design plan):
 /// <list type="number">
-///   <item>Explicit <c>--format</c> always wins.</item>
+///   <item>Explicit <c>--format</c> wins, subject to the compact-mode fallback.</item>
 ///   <item><c>--no-tui</c> is an alias for <c>--format=plain</c>.</item>
-///   <item>Auto: console lacks interactive input or ANSI output → <c>plain</c>; otherwise <c>compact</c>.</item>
+///   <item>Auto: accessible output or a console without interactive input or ANSI output uses <c>plain</c>; otherwise <c>compact</c>.</item>
 ///   <item>JSON is never auto-selected — callers must opt in.</item>
 /// </list>
 /// </summary>
@@ -32,12 +32,13 @@ internal static class OutputModeResolver
             return OutputMode.Plain;
         }
 
-        return interaction.IsInteractive ? OutputMode.Compact : OutputMode.Plain;
+        return interaction.IsInteractive && !interaction.AccessibleOutput ? OutputMode.Compact : OutputMode.Plain;
     }
 
     /// <summary>
     /// Final guard: even when the user explicitly asked for compact, require
-    /// console capabilities for both dashboard output and initialization prompts.
+    /// console capabilities for both dashboard output and initialization prompts,
+    /// and honor the accessible output preference.
     /// Returns the original mode if no downgrade is needed; otherwise
     /// returns the safe fallback and indicates whether a downgrade was
     /// applied so the caller can surface a one-line stderr notice.
@@ -48,7 +49,7 @@ internal static class OutputModeResolver
         ArgumentNullException.ThrowIfNull(interaction);
         downgraded = false;
 
-        if (mode == OutputMode.Compact && (!interaction.IsInteractive || !fullScreenAvailable))
+        if (mode == OutputMode.Compact && (interaction.AccessibleOutput || !interaction.IsInteractive || !fullScreenAvailable))
         {
             downgraded = true;
             return OutputMode.Plain;
