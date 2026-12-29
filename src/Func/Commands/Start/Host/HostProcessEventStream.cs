@@ -142,7 +142,8 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
             [HostLogAttributeKeys.HostVersion] = launchInfo.HostVersion,
         };
 
-        if (launchInfo.Port != 0)
+        bool waitForBoundAddress = launchInfo.Port == 0 || launchInfo.ListenUri.Scheme == Uri.UriSchemeHttps;
+        if (!waitForBoundAddress)
         {
             attributes[HostLogAttributeKeys.HostListenUri] = launchInfo.ListenUri.ToString();
         }
@@ -152,7 +153,7 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
             "Host.Process",
             LogLevel.Information,
             default,
-            launchInfo.Port == 0
+            waitForBoundAddress
                 ? "Host process started. Waiting for the host to report its listening address."
                 : $"Host process started. Listening on {launchInfo.ListenUri}",
             Exception: null,

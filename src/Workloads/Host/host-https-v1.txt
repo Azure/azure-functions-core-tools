@@ -1,0 +1,1 @@
+Supports the explicit HTTPS endpoint and PFX launch arguments for azfunc run.

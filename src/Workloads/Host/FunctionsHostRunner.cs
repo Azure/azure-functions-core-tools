@@ -14,7 +14,9 @@ using Microsoft.Extensions.Logging;
 
 namespace Azure.Functions.Cli.Workloads.Host;
 
-internal sealed class FunctionsHostRunner(IHostSecretsDirectoryInitializer secretsDirectoryInitializer) : IFunctionsHostRunner
+internal sealed class FunctionsHostRunner(
+    IHostSecretsDirectoryInitializer secretsDirectoryInitializer,
+    HostHttpsCertificateLoader certificateLoader) : IFunctionsHostRunner
 {
     // Contract with the CLI (see HostSecretsDirectory.EnvironmentVariable).
     internal const string SecretsPathEnvironmentVariable = "FUNC_CLI_SECRETS_PATH";
@@ -22,14 +24,17 @@ internal sealed class FunctionsHostRunner(IHostSecretsDirectoryInitializer secre
 
     private readonly IHostSecretsDirectoryInitializer _secretsDirectoryInitializer = secretsDirectoryInitializer
         ?? throw new ArgumentNullException(nameof(secretsDirectoryInitializer));
+    private readonly HostHttpsCertificateLoader _certificateLoader = certificateLoader
+        ?? throw new ArgumentNullException(nameof(certificateLoader));
 
-    public async Task RunAsync(string[] args, bool enableAuth, CancellationToken cancellationToken)
+    public async Task RunAsync(string[] args, bool enableAuth, HostHttpsOptions? https, CancellationToken cancellationToken)
     {
         ScriptApplicationHostOptions hostOptions = CreateHostOptions(
             Environment.CurrentDirectory,
             Environment.GetEnvironmentVariable(SecretsPathEnvironmentVariable));
 
-        using IWebHost host = WebHost.CreateDefaultBuilder(args)
+        using HostHttpsCertificate? certificate = https is null ? null : await _certificateLoader.LoadAsync(https, cancellationToken);
+        IWebHostBuilder builder = WebHost.CreateDefaultBuilder(args)
             .UseSetting(WebHostDefaults.ApplicationKey, typeof(FunctionsHostStartup).Assembly.GetName().Name)
             .ConfigureAppConfiguration(configBuilder =>
             {
@@ -48,8 +53,20 @@ internal sealed class FunctionsHostRunner(IHostSecretsDirectoryInitializer secre
                 services.AddSingleton<IConfigureBuilder<ILoggingBuilder>, HostStructuredScriptLoggingBuilder>();
                 services.AddSingleton<BoundHostAddressReader>();
                 services.AddSingleton<HostListeningEventEmitter>();
-            })
-            .Build();
+            });
+
+        if (https is not null && certificate is not null)
+        {
+            https.Configure(builder, certificate);
+            if (!https.IsLoopback && !enableAuth)
+            {
+                HostStructuredEventWriter.WriteLog("Host.Process", LogLevel.Warning, new EventId(0, "HostHttpsWithoutAuth"),
+                    "HTTPS is binding to a non-loopback address without Functions authentication. Use --enable-auth if other devices can reach the host.",
+                    new Dictionary<string, object?>());
+            }
+        }
+
+        using IWebHost host = builder.Build();
 
         ISecretManagerProvider secretManagerProvider = host.Services.GetRequiredService<ISecretManagerProvider>();
         _secretsDirectoryInitializer.EnsureCreatedIfRequired(

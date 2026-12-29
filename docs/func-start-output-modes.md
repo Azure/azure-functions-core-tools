@@ -203,3 +203,29 @@ mode or emit mouse/clipboard control sequences.
 
 The schema remains documented in
 [`func-start-json-schema.md`](func-start-json-schema.md).
+
+## Local HTTPS
+
+`azfunc run` serves HTTP by default. To serve only HTTPS, provide a PFX
+containing a server certificate and its private key:
+
+```shell
+azfunc run --https --cert ./localhost.pfx
+```
+
+For a password-protected PFX, add `--cert-password-file <path>`. Put the
+password alone in a text file and restrict access to both files. Do not commit
+them to source control. Relative paths are resolved from the directory where
+you invoke `azfunc`, not from the app directory.
+
+Use a certificate your client already trusts and that matches the address or
+hostname you use. For the default link, the certificate needs an IP subject
+alternative name of `127.0.0.1`. The CLI does not create certificates or change
+trust stores. `--address` and `--port` still apply, including `--port 0`.
+If you bind to a non-loopback address, use `--enable-auth` if other devices
+can reach the host: TLS does not enable Functions authentication.
+
+Explicit HTTPS preserves Kestrel endpoint defaults, including client certificate
+requirements, but cannot be combined with separately configured `Kestrel:Endpoints`.
+HTTPS requires a compatible host workload. To update an older host, run
+`azfunc workload update host`.

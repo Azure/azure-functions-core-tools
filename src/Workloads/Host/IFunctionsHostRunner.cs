@@ -5,5 +5,5 @@ namespace Azure.Functions.Cli.Workloads.Host;
 
 internal interface IFunctionsHostRunner
 {
-    public Task RunAsync(string[] args, bool enableAuth, CancellationToken cancellationToken);
+    public Task RunAsync(string[] args, bool enableAuth, HostHttpsOptions? https, CancellationToken cancellationToken);
 }

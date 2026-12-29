@@ -48,6 +48,20 @@ public class HostProcessEventStreamTests
     }
 
     [Fact]
+    public async Task ReadAsync_HttpsDoesNotAnnounceAListeningAddressBeforeTheHostBinds()
+    {
+        var process = new CompletedHostProcess(stdout: string.Empty, stderr: string.Empty, exitCode: 1);
+        var launch = new HostProcessLaunchInfo(new ProcessStartInfo("host"), 7071,
+            new Uri("https://127.0.0.1:7071"), new Uri("https://localhost:7071"), "4.1000.0");
+        await using var stream = new HostProcessEventStream(process, new LineHostProcessOutputParser(), launch, TimeSpan.Zero);
+
+        HostLogEntry[] entries = await ReadAllAsync(stream);
+
+        entries.Should().ContainSingle().Which.Attributes.Should().NotContainKey(HostLogAttributeKeys.HostListenUri);
+        entries[0].Message.Should().Contain("Waiting for the host");
+    }
+
+    [Fact]
     public async Task RequestShutdownAsync_KillsProcessTreeAfterTimeout()
     {
         var process = new BlockingHostProcess();

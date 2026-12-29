@@ -44,7 +44,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [Fact]
     public void Create_UsesPreparedStartupDirectoryEnvironmentAndDefaultPort()
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new PhysicalFileSystem());
         HostProcessStartContext context = CreateContext(
             port: null,
             enableAuth: true,
@@ -78,7 +78,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     public void Create_SecretsPath_OverridesProjectAndDeferredValues()
     {
         string deferredKey = StartHostConfiguration.DeferredWorkerEnvironmentPrefix + HostSecretsDirectory.EnvironmentVariable;
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new PhysicalFileSystem());
         HostProcessStartContext context = CreateContext(
             port: null,
             enableAuth: true,
@@ -97,7 +97,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [Fact]
     public void Create_UsesExplicitPortAndOnlyForwardsSupportedArguments()
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new PhysicalFileSystem());
         HostProcessStartContext context = CreateContext(
             port: 9090,
             enableAuth: false,
@@ -117,7 +117,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [InlineData(65536)]
     public void Create_WhenPortIsOutOfRange_ThrowsGracefulException(int port)
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new PhysicalFileSystem());
         HostProcessStartContext context = CreateContext(port: port, enableAuth: false);
 
         var exception = FluentActions.Invoking(() => factory.Create(context)).Should().ThrowExactly<GracefulException>().Which;
@@ -131,7 +131,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [InlineData(65535)]
     public void Create_AcceptsPortBoundaries(int port)
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new PhysicalFileSystem());
 
         HostProcessLaunchInfo launchInfo = factory.Create(CreateContext(port, enableAuth: false));
 
@@ -147,7 +147,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         {
             [HostProcessStartInfoFactory.WebsiteHostnameEnvironmentVariable] = "localhost:1234",
         });
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new PhysicalFileSystem());
         HostProcessLaunchInfo launchInfo = factory.Create(context);
         var availability = Substitute.For<IHostPortAvailability>();
         var processFactory = Substitute.For<IHostProcessFactory>();
@@ -184,7 +184,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [InlineData(9090, "::", "http://[::]:9090")]
     public void Create_ExplicitAddress_UsesRequestedInterface(int port, string address, string expectedUri)
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new PhysicalFileSystem());
         var context = CreateContext(port, enableAuth: false);
         context = context with { Options = context.Options with { Address = address } };
 
@@ -201,7 +201,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [InlineData(9090, "::1", "http://localhost:9090/")]
     public void Create_ExplicitAddress_PreservesReachableLocalUrl(int port, string address, string expectedUri)
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new PhysicalFileSystem());
         var context = CreateContext(port, enableAuth: false);
         context = context with { Options = context.Options with { Address = address } };
 
@@ -222,7 +222,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [InlineData("http://127.0.0.1")]
     public void Create_InvalidAddress_ThrowsUserError(string address)
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new PhysicalFileSystem());
         var context = CreateContext(0, enableAuth: false);
         context = context with { Options = context.Options with { Address = address } };
 
@@ -242,7 +242,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         context = context with { Options = context.Options with { Address = address } };
         var availability = Substitute.For<IHostPortAvailability>();
         var processFactory = Substitute.For<IHostProcessFactory>();
-        var runner = new DefaultHostProcessRunner(new HostProcessStartInfoFactory(), availability, processFactory,
+        var runner = new DefaultHostProcessRunner(new HostProcessStartInfoFactory(new PhysicalFileSystem()), availability, processFactory,
             new LineHostProcessOutputParser(), Substitute.For<ILogger<DefaultHostProcessRunner>>());
 
         Func<Task> act = async () => await runner.StartAsync(context, CancellationToken.None);
@@ -260,13 +260,43 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         var process = Substitute.For<IHostProcess>();
         processFactory.Create(Arg.Any<ProcessStartInfo>()).Returns(process);
         process.When(p => p.Start()).Do(_ => throw new IOException("Host junction could not be created."));
-        var runner = new DefaultHostProcessRunner(new HostProcessStartInfoFactory(), Substitute.For<IHostPortAvailability>(), processFactory,
+        var runner = new DefaultHostProcessRunner(new HostProcessStartInfoFactory(new PhysicalFileSystem()), Substitute.For<IHostPortAvailability>(), processFactory,
             new LineHostProcessOutputParser(), Substitute.For<ILogger<DefaultHostProcessRunner>>());
 
         Func<Task> act = async () => await runner.StartAsync(context, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowExactlyAsync<GracefulException>().WithMessage("*Host junction could not be created.*");
         await process.Received(1).DisposeAsync();
+    }
+
+    [Fact]
+    public void Create_Https_PassesEndpointAndPathsWithoutUsingUrlBinding()
+    {
+        File.WriteAllText(Path.Combine(_contentRoot.FullName, HostProcessStartInfoFactory.HttpsCapabilityFileName), string.Empty);
+        var factory = new HostProcessStartInfoFactory(new PhysicalFileSystem());
+        var context = CreateContext(7071, enableAuth: false);
+        string pfx = Path.Combine(_tempDir, "local cert.pfx");
+        string passwordFile = Path.Combine(_tempDir, "local password.txt");
+        context = context with { Options = context.Options with { Https = new StartHttpsOptions(pfx, passwordFile), Address = "::1" } };
+
+        HostProcessLaunchInfo launch = factory.Create(context);
+
+        launch.ListenUri.Should().Be(new Uri("https://[::1]:7071"));
+        launch.LocalBaseUri.Should().Be(launch.ListenUri);
+        launch.StartInfo.Environment[HostProcessStartInfoFactory.WebsiteHostnameEnvironmentVariable].Should().Be("[::1]:7071");
+        launch.StartInfo.ArgumentList.Should().Equal("--https-endpoint", "[::1]:7071", "--https-cert", pfx, "--https-password-file", passwordFile);
+    }
+
+    [Fact]
+    public void Create_HttpsWithOlderHost_RejectsLaunch()
+    {
+        var factory = new HostProcessStartInfoFactory(new PhysicalFileSystem());
+        var context = CreateContext(7071, enableAuth: false);
+        context = context with { Options = context.Options with { Https = new StartHttpsOptions(Path.Combine(_tempDir, "cert.pfx"), null) } };
+
+        Action act = () => factory.Create(context);
+
+        act.Should().ThrowExactly<GracefulException>().WithMessage("*does not support --https*");
     }
 
     private HostProcessStartContext CreateContext(
