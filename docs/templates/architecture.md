@@ -446,13 +446,21 @@ Creation proceeds as follows:
    than `Allowed` exits 1 with the native reason and guidance before name prompting, preflight or writes.
    A listed template can still be refused by its constraints.
 4. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens (an unrecognized option lists
-   the selected template's options), and require a nonblank
-   function name. Blank interactive input is prompted again. An explicitly empty choice value passes to the
+   the selected template's options), and require a nonblank function name. An explicitly empty choice value passes to the
    Template Engine unchanged, clearing the choice; when preflight rejects a choice value, the error lists the template's
    valid values.
 5. Run native template dry-run preflight before creation. Planned output outside the project folder or under `.func/`
    exits 1 before any file is written. Existing item-template output blocks creation; the directory is never cleared.
-6. Write the generated files using the selected template, dispatch post actions, and report generated files. A failed
+   The `safeFunctionName` generated-symbol macro lets templates derive a function name without changing the source
+   symbol. It keeps valid names unchanged. Otherwise, it removes accents, transliterates selected Latin letters,
+   replaces unsupported characters with underscores, collapses underscore runs, and strips prefixes before the
+   first ASCII letter. It truncates at 128 characters and then strips trailing underscores. Results must use 2-128
+   ASCII letters, digits, or underscores, start with a letter, end with a letter or digit, and not be `host`
+   (case-insensitive). Unusable explicit names fail without writing files; an unusable prompted name is retried.
+   Preview templates that use the macro must be paired with a CLI that provides it; there is no minimum-version
+   check for these items.
+6. Write the generated files using the selected template, dispatch post actions, and report the created function name.
+   When the macro derives a different name from `name`, it prints one notice after the engine writes the files. A failed
    or unsupported action leaves those files intact and returns exit code 1. As in `azfunc new app`, a
    declined script alone does not fail the command, and unexpected exceptions and cancellation propagate; the created
    files stay in place.

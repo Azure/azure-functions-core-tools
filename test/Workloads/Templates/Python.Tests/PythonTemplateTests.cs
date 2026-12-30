@@ -207,7 +207,6 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         result.Status.Should().Be(CreationResultStatus.InvalidParamValues);
     }
 
-    // Default names and the invalid-name fallback match Core Tools v4 (extension bundle Python v2 templates).
     [Theory]
     [InlineData("httptrigger", "http_trigger")]
     [InlineData("timertrigger", "timer_trigger")]
@@ -219,34 +218,30 @@ public sealed class PythonTemplateTests : IAsyncLifetime
     [InlineData("servicebusqueuetrigger", "servicebus_trigger")]
     [InlineData("servicebustopictrigger", "servicebus_topic_trigger")]
     [InlineData("cosmosdbtrigger", "cosmosdb_trigger")]
-    public async Task Item_InvalidName_UsesCoreToolsV4DefaultName(string shortName, string defaultName)
+    public async Task Item_NormalizesNameWithoutReplacingTemplateDefault(string shortName, string defaultName)
     {
         ITemplateInfo template = await _host.GetTemplateAsync(shortName, cancellationToken: TestContext.Current.CancellationToken);
 
-        ITemplateCreationResult result = await _host.InstantiateAsync(template, "123Probe", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, "Name-Probe", cancellationToken: TestContext.Current.CancellationToken);
 
         template.DefaultName.Should().Be(defaultName);
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         string output = result.OutputBaseDirectory!;
-        string file = $"function_{defaultName}.py";
-        result.CreationResult!.PrimaryOutputs.Select(path => path.Path.Replace('\\', '/')).Should().Equal($"functions/{file}");
-        File.ReadAllText(Path.Combine(output, "functions", file)).Should().Contain($"name=\"{defaultName}\"");
-        IPostAction notice = result.CreationResult.PostActions.Should().ContainSingle().Subject;
-        notice.Description.Should().Be("Function Name is not valid.");
-        notice.ManualInstructions.Should().Contain($"'{defaultName}'");
+        result.CreationResult!.PrimaryOutputs.Select(path => path.Path.Replace('\\', '/')).Should().Equal("functions/function_Name_Probe.py");
+        File.ReadAllText(Path.Combine(output, "functions", "function_Name_Probe.py")).Should().Contain("name=\"Name_Probe\"");
+        result.CreationResult.PostActions.Should().BeEmpty();
         AssertCleanOutput(output);
     }
 
     [Theory]
     [InlineData("HttpFn", "HttpFn")]
-    [InlineData("host", "host")]
-    [InlineData("Host", "Host")]
     [InlineData("class", "class")]
-    [InlineData("my-fn", "http_trigger")]
-    [InlineData("a", "http_trigger")]
-    [InlineData("Fn_", "http_trigger")]
-    [InlineData("_Probe", "http_trigger")]
-    public async Task HttpTrigger_Name_MatchesCoreToolsV4NameAndRoute(string name, string expected)
+    [InlineData("Keep__Underscores", "Keep__Underscores")]
+    [InlineData("my-fn", "my_fn")]
+    [InlineData("my.func/v2", "my_func_v2")]
+    [InlineData("1_\u00C5ngstr\u00F6m - caf\u00E9_", "Angstrom_cafe")]
+    [InlineData("Gr\u00F6\u00DFe\U0001F680fn", "Grosse_fn")]
+    public async Task HttpTrigger_Name_UsesSameNameForFunctionAndRoute(string name, string expected)
     {
         ITemplateInfo template = await _host.GetTemplateAsync("httptrigger", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -255,12 +250,43 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "functions", $"function_{expected}.py"))
             .Should().ContainAll($"name=\"{expected}\"", $"route=\"{expected}\"");
-        result.CreationResult!.PostActions.Should().HaveCount(expected == name ? 0 : 1);
+        result.CreationResult!.PostActions.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("123")]
+    [InlineData("\U0001F680")]
+    [InlineData("host")]
+    [InlineData("Host")]
+    public async Task HttpTrigger_UnrecoverableName_DoesNotProduceOutput(string name)
+    {
+        ITemplateInfo template = await _host.GetTemplateAsync("httptrigger", cancellationToken: TestContext.Current.CancellationToken);
+
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, name, cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.CreateFailed);
+        result.ErrorMessage.Should().Contain("cannot be used as a function name");
+        Directory.EnumerateFiles(_host.OutputDirectory, "*", SearchOption.AllDirectories).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task HttpTrigger_LongName_TruncatesBeforeRemovingTrailingUnderscore()
+    {
+        ITemplateInfo template = await _host.GetTemplateAsync("httptrigger", cancellationToken: TestContext.Current.CancellationToken);
+        string expected = new('A', 127);
+
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, $"{expected}-Suffix",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "functions", $"function_{expected}.py"))
+            .Should().ContainAll($"name=\"{expected}\"", $"route=\"{expected}\"");
     }
 
     [Theory]
     [InlineData("EventGridFn", "EventGridFn")]
-    [InlineData("123Probe", "EventGridTrigger")]
+    [InlineData("Event-Grid", "Event_Grid")]
     public async Task EventGridTrigger_LocalEndpointComment_UsesFunctionName(string name, string expected)
     {
         ITemplateInfo template = await _host.GetTemplateAsync("eventgridtrigger", cancellationToken: TestContext.Current.CancellationToken);

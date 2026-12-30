@@ -29,6 +29,16 @@ cd MyApp
 azfunc new httptrigger --name hello
 ```
 
+Use the updated Python workload with a matching CLI. Valid function names are
+kept as entered. Otherwise, the templates remove accents, convert selected
+Latin letters (for example, `ß` to `ss`), and replace unsupported characters with
+underscores. For example, `azfunc new httptrigger --name my-func` creates `my_func`
+and reports the name change. The resulting name must use 2-128 ASCII letters,
+digits, or underscores, start with a letter, end with a letter or digit, and not
+be `host` (case-insensitive). If the name cannot be normalized, `--name` fails
+without creating files; at the interactive prompt, you can try again. The
+templates do not fall back to a default for invalid input.
+
 Add `-?` to any `azfunc new` command to see its options, for example
 `azfunc new app --language python -?`.
 

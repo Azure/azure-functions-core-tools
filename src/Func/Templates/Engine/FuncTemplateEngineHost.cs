@@ -29,6 +29,7 @@ internal class FuncTemplateEngineHost(
 
     private readonly TemplateEngineContext _context = context ?? throw new ArgumentNullException(nameof(context));
     private readonly IPhysicalFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+    private FunctionNameCapture? _functionNameCapture;
 
     // TODO: VirtualizeDirectory replaces the base host's FileSystem, but this implementation keeps returning _fileSystem.
     IPhysicalFileSystem ITemplateEngineHost.FileSystem => _fileSystem;
@@ -37,6 +38,27 @@ internal class FuncTemplateEngineHost(
     /// The CLI version, reported to <c>Microsoft.TemplateEngine</c> as the host version.
     /// </summary>
     internal static string CliVersion => AssemblyCliVersionProvider.Instance.Version;
+
+    internal FunctionNameCapture CaptureFunctionName()
+    {
+        FunctionNameCapture capture = new(this);
+        if (Interlocked.CompareExchange(ref _functionNameCapture, capture, null) is not null)
+        {
+            throw new InvalidOperationException("The template engine host already has an active item creation.");
+        }
+
+        return capture;
+    }
+
+    internal void ReportFunctionName(FunctionNameEvaluation evaluation, Action? notice = null)
+    {
+        // The engine reduces macro exceptions to a general creation status.
+        if (_functionNameCapture is { } capture)
+        {
+            capture.Evaluation = evaluation;
+            capture.Notice = notice;
+        }
+    }
 
     /// <inheritdoc />
     public override bool TryGetHostParamDefault(string paramName, out string? value)
@@ -116,4 +138,13 @@ internal class FuncTemplateEngineHost(
 
     // Trim so the value doesn't depend on whether the user typed a trailing separator.
     private static string DirectoryValue(WorkingDirectory directory) => Path.TrimEndingDirectorySeparator(directory.Info.FullName);
+
+    internal sealed class FunctionNameCapture(FuncTemplateEngineHost owner) : IDisposable
+    {
+        internal FunctionNameEvaluation? Evaluation { get; set; }
+
+        internal Action? Notice { get; set; }
+
+        public void Dispose() => Interlocked.CompareExchange(ref owner._functionNameCapture, null, this);
+    }
 }
