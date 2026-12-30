@@ -24,7 +24,9 @@ For pip, create a Python virtual environment, install `requirements.txt`, and ru
 working virtual environment, such as a project-local `.venv` or an activated
 environment. It skips dependency synchronization and does not check whether
 installed packages match `requirements.txt`. Run `azfunc run` without `--offline`
-to prepare or update the environment.
+to prepare or update the environment. `--python-version` is only supported with
+uv; omit it when using pip and activate an environment with the Python version
+you want.
 
 For uv, the template generates `pyproject.toml` and `.python-version` and runs `uv sync`.
 The default pin is Python 3.15, supported by the worker on all platforms.

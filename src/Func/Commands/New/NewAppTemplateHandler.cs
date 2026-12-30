@@ -24,6 +24,8 @@ namespace Azure.Functions.Cli.Commands.New;
 /// </remarks>
 internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterFactory templaterFactory, IFileSystem fileSystem)
 {
+    private const string PythonProjectTemplateIdentity = "Azure.Functions.Cli.Python.Project.Python";
+
     private readonly NewAppWorkflow _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
     private readonly ITemplaterFactory _templaterFactory = templaterFactory
         ?? throw new ArgumentNullException(nameof(templaterFactory));
@@ -269,6 +271,14 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
             return 1;
         }
 
+        if (PythonVersionPinWasIgnored(template, parameters, preflight, outputPath))
+        {
+            _workflow.Interaction.WriteError(
+                "'--python-version' is only supported with '--package-manager uv'. "
+                + "Use uv to pin the Python version, or omit '--python-version' and use the desired Python environment with pip.");
+            return 1;
+        }
+
         if (creating && !_workflow.PrepareDestination(request))
         {
             return 1;
@@ -395,4 +405,27 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
 
     private static bool HasExistingFileChanges(ITemplateCreationResult result)
         => result.CreationEffects?.FileChanges.Any(change => change.ChangeKind != ChangeKind.Create) == true;
+
+    private static bool PythonVersionPinWasIgnored(
+        FuncTemplateInfo template,
+        IReadOnlyDictionary<string, string> parameters,
+        ITemplateCreationResult preflight,
+        string outputPath)
+    {
+        if (!string.Equals(template.Identity, PythonProjectTemplateIdentity, StringComparison.Ordinal)
+            || !parameters.ContainsKey("PythonVersion")
+            || !template.HostData.SymbolInfo.TryGetValue("PythonVersion", out FuncTemplateSymbol? symbol)
+            || !string.Equals(symbol.LongName, "python-version", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        StringComparison pathComparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        string pinPath = Path.GetFullPath(Path.Combine(outputPath, ".python-version"));
+        bool createsPin = preflight.CreationEffects?.FileChanges.Any(change =>
+            string.Equals(TemplateOutputPaths.GetFullPath(change.TargetRelativePath, outputPath), pinPath, pathComparison)) == true;
+        return !createsPin;
+    }
 }
