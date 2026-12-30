@@ -37,46 +37,43 @@ class Wheel:
             # Extract all files
             name_ver = f'{self.name}-{self.version}'
             data_dir = f'{name_ver}.data'
-            info_dir = f'{name_ver}.dist-info'
-            
-            for member in zf.namelist():
-                if member.endswith('/'):
-                    continue  # Skip directories
-                    
-                # Determine destination based on file location in wheel
-                if member.startswith(f'{info_dir}/'):
-                    # Preserve dist-info (entry_points.txt, METADATA, etc.)
-                    # needed by importlib.metadata for entry-point discovery
-                    dest_dir = paths['purelib']
-                    dest_path = os.path.join(dest_dir, member)
-                elif member.startswith(f'{data_dir}/'):
-                    # Handle data files
-                    rel_path = member[len(f'{data_dir}/'):]
-                    if rel_path.startswith('scripts/'):
-                        dest_dir = paths['scripts']
-                        dest_path = os.path.join(dest_dir, rel_path[8:])  # Remove 'scripts/'
-                    elif rel_path.startswith('headers/'):
-                        dest_dir = paths['headers']
-                        dest_path = os.path.join(dest_dir, rel_path[8:])  # Remove 'headers/'
-                    else:
-                        dest_dir = paths['data']
-                        dest_path = os.path.join(dest_dir, rel_path)
-                else:
-                    # Regular package files go to purelib/platlib
-                    dest_dir = paths['purelib']
-                    dest_path = os.path.join(dest_dir, member)
-                
-                # Create destination directory
+
+            for entry in zf.infolist():
+                member = entry.filename
+                mode = entry.external_attr >> 16
+                parts = (member[:-1] if entry.is_dir() else member).split('/')
+                if (entry.orig_filename != member or '\\' in member or ':' in member
+                        or any(part in ('', '.', '..') for part in parts)
+                        or stat.S_ISLNK(mode)):
+                    raise ValueError(f'Invalid wheel member path: {member!r}')
+
+                # Package files and .dist-info both belong in purelib.
+                scheme = 'purelib'
+                if parts[0] == data_dir and len(parts) > 1:
+                    parts = parts[1:]
+                    scheme = 'data'
+                    if parts[0] in ('scripts', 'headers') and len(parts) > 1:
+                        scheme = parts.pop(0)
+
+                dest_dir = pathlib.Path(paths[scheme]).absolute()
+                dest_path = dest_dir.joinpath(*parts)
+                prefix = pathlib.Path(paths.get('prefix', dest_dir)).absolute()
+                for component in (dest_path, *dest_path.parents):
+                    if component.is_symlink():
+                        raise ValueError(f'Symlink in wheel destination: {component!r}')
+                    if component == prefix:
+                        break
+                root = os.path.realpath(dest_dir)
+                if os.path.commonpath([root, os.path.realpath(dest_path)]) != root:
+                    raise ValueError(f'Wheel member resolves outside destination: {member!r}')
+                if entry.is_dir():
+                    continue
+
                 os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-                
-                # Extract file
-                with zf.open(member) as src:
-                    with open(dest_path, 'wb') as dst:
-                        shutil.copyfileobj(src, dst)
-                
-                # Make scripts executable on Unix-like systems
-                if member.startswith(f'{data_dir}/scripts/') and os.name != 'nt':
-                    os.chmod(dest_path, os.stat(dest_path).st_mode | stat.S_IEXEC)
+                with zf.open(entry) as src, open(dest_path, 'wb') as dst:
+                    shutil.copyfileobj(src, dst)
+                    if scheme == 'scripts' and os.name != 'nt':
+                        os.fchmod(dst.fileno(), os.fstat(dst.fileno()).st_mode | stat.S_IEXEC)
 
 
 class ScriptMaker:    
