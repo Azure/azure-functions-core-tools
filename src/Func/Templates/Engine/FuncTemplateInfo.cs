@@ -178,6 +178,11 @@ internal sealed class FuncTemplateInfo(ITemplateInfo template,
         using FuncTemplateEngineHost.FunctionNameCapture? capture = (_settings?.Host as FuncTemplateEngineHost)?.CaptureFunctionName();
         ITemplateCreationResult result = await InstantiateAsync(name, outputPath, parameters, force: false, dryRun, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        if (!dryRun && result.Status == CreationResultStatus.Success)
+        {
+            capture?.Notice?.Invoke();
+        }
+
         return (result, capture?.Evaluation);
     }
 }

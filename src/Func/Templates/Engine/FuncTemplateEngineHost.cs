@@ -15,11 +15,9 @@ namespace Azure.Functions.Cli.Templates.Engine;
 /// <param name="context">The template engine context for the current command.</param>
 /// <param name="components">The template components to expose to the engine.</param>
 /// <param name="fileSystem">The template engine physical file system.</param>
-/// <param name="version">The CLI version reported to the template engine.</param>
 internal class FuncTemplateEngineHost(
-    TemplateEngineContext context, IReadOnlyList<ICoreTemplateComponent> components, IPhysicalFileSystem fileSystem,
-    string? version = null)
-    : DefaultTemplateEngineHost(Identifier, version ?? CliVersion, CreateDefaults(context), Pairs(components)), ITemplateEngineHost
+    TemplateEngineContext context, IReadOnlyList<ICoreTemplateComponent> components, IPhysicalFileSystem fileSystem)
+    : DefaultTemplateEngineHost(Identifier, CliVersion, CreateDefaults(context), Pairs(components)), ITemplateEngineHost
 {
     /// <summary>
     /// Keep the template host identifier independent of the executable name.
@@ -52,12 +50,13 @@ internal class FuncTemplateEngineHost(
         return capture;
     }
 
-    internal void ReportFunctionName(FunctionNameEvaluation evaluation)
+    internal void ReportFunctionName(FunctionNameEvaluation evaluation, Action? notice = null)
     {
         // The engine reduces macro exceptions to a general creation status.
         if (_functionNameCapture is { } capture)
         {
             capture.Evaluation = evaluation;
+            capture.Notice = notice;
         }
     }
 
@@ -143,6 +142,8 @@ internal class FuncTemplateEngineHost(
     internal sealed class FunctionNameCapture(FuncTemplateEngineHost owner) : IDisposable
     {
         internal FunctionNameEvaluation? Evaluation { get; set; }
+
+        internal Action? Notice { get; set; }
 
         public void Dispose() => Interlocked.CompareExchange(ref owner._functionNameCapture, null, this);
     }

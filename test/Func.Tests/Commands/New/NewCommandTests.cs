@@ -919,7 +919,7 @@ public sealed class NewCommandTests : IDisposable
 
     [Theory]
     [InlineData("--name", "---", false)]
-    [InlineData("-n", "1bad name", true)]
+    [InlineData("-n", "123", true)]
     public async Task PythonInvalidExplicitName_FailsWithoutWriting(string option, string name, bool defaultFileExists)
     {
         await InstallPythonTemplatesAsync();
@@ -953,7 +953,7 @@ public sealed class NewCommandTests : IDisposable
         await InstallPythonTemplatesAsync();
         ScriptedInteractionService interaction = new(inputs: ["---", "My-Func"]);
 
-        int exitCode = await RunTemplateAsync(CreateCommand(interaction, CreatePythonTemplaterFactory()), "httptrigger");
+        int exitCode = await RunTemplateAsync(CreateCommand(interaction, CreatePythonTemplaterFactory(interaction)), "httptrigger");
 
         exitCode.Should().Be(0, interaction.AllOutput);
         interaction.Lines.Should().ContainInOrder(
@@ -972,12 +972,14 @@ public sealed class NewCommandTests : IDisposable
         await InstallPythonTemplatesAsync();
         NewCommand command = CreateCommand(templaterFactory: CreatePythonTemplaterFactory());
 
-        int created = await RunTemplateAsync(command, "httptrigger", "--name", "my-func", "--non-interactive");
+        int created = await RunTemplateAsync(command, "httptrigger", "--name", "1my.-func-", "--non-interactive");
         int collision = await RunTemplateAsync(command, "httptrigger", "--name", "my func", "--non-interactive", "--auth-level", "admin");
 
         created.Should().Be(0);
         collision.Should().Be(1);
-        _interaction.Lines.Should().Contain(line => line.StartsWith("SUCCESS: Created function 'my_func' (requested as 'my-func')"));
+        _interaction.Lines.Where(line => line.Contains("Normalized function name")).Should()
+            .ContainSingle().Which.Should().Contain("Normalized function name '1my.-func-' to 'my_func'.");
+        _interaction.Lines.Should().Contain(line => line.StartsWith("SUCCESS: Created function 'my_func' from"));
         _interaction.Lines.Should().Contain(line => line.StartsWith("ERROR: Cannot create function 'my_func' because these files already exist"));
         string path = Path.Combine(_project, "functions", "function_my_func.py");
         Directory.EnumerateFiles(Path.GetDirectoryName(path)!).Should().Equal(path);
@@ -985,15 +987,15 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task PythonGaTemplate_OnPreviewHost_FailsWithoutWriting()
+    public async Task PythonReservedNormalizedName_ExplainsFailureWithoutWriting()
     {
         await InstallPythonTemplatesAsync();
 
-        int exitCode = await RunTemplateAsync(CreateCommand(templaterFactory: CreatePythonTemplaterFactory("5.0.0-rc.3")),
-            "httptrigger", "--name", "my-func", "--non-interactive");
+        int exitCode = await RunTemplateAsync(CreateCommand(templaterFactory: CreatePythonTemplaterFactory()),
+            "httptrigger", "--name", "1HOST-", "--non-interactive");
 
         exitCode.Should().Be(1);
-        _interaction.AllOutput.Should().Contain("5.0.0").And.Contain("host");
+        _interaction.Lines.Should().ContainSingle().Which.Should().Contain("The name 'host' is reserved.");
         AssertOnlyProjectConfig();
     }
 
@@ -1784,17 +1786,16 @@ public sealed class NewCommandTests : IDisposable
             new Cli.IO.SystemFileSystem());
     }
 
-    private ITemplaterFactory CreatePythonTemplaterFactory(string version = "5.0.0")
+    private ITemplaterFactory CreatePythonTemplaterFactory(IInteractionService? interaction = null)
     {
-        ICliVersionProvider versionProvider = Substitute.For<ICliVersionProvider>();
-        versionProvider.Version.Returns(version);
-        SafeFunctionNameMacro macro = new();
+        interaction ??= _interaction;
+        SafeFunctionNameMacro macro = new(interaction);
         ICoreTemplateComponent[] components =
         [
             CreateComponent(typeof(IMacro), macro),
             CreateComponent(typeof(IGeneratedSymbolMacro), macro),
         ];
-        return TemplateFixtures.CreateTemplaterFactory(_home, components, _interaction, versionProvider);
+        return TemplateFixtures.CreateTemplaterFactory(_home, components, interaction);
     }
 
     private static ICoreTemplateComponent CreateComponent(Type interfaceType, IIdentifiedComponent instance)

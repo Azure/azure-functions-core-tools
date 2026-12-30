@@ -22,12 +22,6 @@
       "parameters": { "source": "name" }
     }
   },
-  "constraints": {
-    "safeFunctionNameHost": {
-      "type": "host",
-      "args": [ { "hostname": "func", "version": "[5.0.0,)" } ]
-    }
-  },
   "primaryOutputs": [
     { "path": "functions/function_FunctionName.py" }
   ]

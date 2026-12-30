@@ -306,8 +306,7 @@ internal sealed class NewCreateCommand : TemplateCommand
             return 1;
         }
 
-        ITemplateCreationResult result = await template.InstantiateAsync(
-            name, outputPath, parameters, force: false, dryRun: false, cancellationToken);
+        (ITemplateCreationResult result, _) = await template.InstantiateItemAsync(name, outputPath, parameters, dryRun: false, cancellationToken);
         if (result.Status != CreationResultStatus.Success)
         {
             WriteError(DescribeCreationFailure(template, functionName, parameters, result, outputPath));
@@ -333,8 +332,7 @@ internal sealed class NewCreateCommand : TemplateCommand
             return 1;
         }
 
-        string requestedNameNote = functionName == name ? string.Empty : $" (requested as '{name}')";
-        _interaction.WriteSuccess($"Created function '{functionName}'{requestedNameNote} from template '{template.Identity}'.");
+        _interaction.WriteSuccess($"Created function '{functionName}' from template '{template.Identity}'.");
         return 0;
     }
 

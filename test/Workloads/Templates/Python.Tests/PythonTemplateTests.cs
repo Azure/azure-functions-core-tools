@@ -235,11 +235,12 @@ public sealed class PythonTemplateTests : IAsyncLifetime
 
     [Theory]
     [InlineData("HttpFn", "HttpFn")]
-    [InlineData("host", "host")]
-    [InlineData("Host", "Host")]
     [InlineData("class", "class")]
+    [InlineData("Keep__Underscores", "Keep__Underscores")]
     [InlineData("my-fn", "my_fn")]
-    [InlineData("my fn", "my_fn")]
+    [InlineData("my.func/v2", "my_func_v2")]
+    [InlineData("1_\u00C5ngstr\u00F6m - caf\u00E9_", "Angstrom_cafe")]
+    [InlineData("Gr\u00F6\u00DFe\U0001F680fn", "Grosse_fn")]
     public async Task HttpTrigger_Name_UsesSameNameForFunctionAndRoute(string name, string expected)
     {
         ITemplateInfo template = await _host.GetTemplateAsync("httptrigger", cancellationToken: TestContext.Current.CancellationToken);
@@ -254,10 +255,10 @@ public sealed class PythonTemplateTests : IAsyncLifetime
 
     [Theory]
     [InlineData("a")]
-    [InlineData("Fn_")]
-    [InlineData("_Probe")]
-    [InlineData("123Probe")]
-    [InlineData("Fn.Name")]
+    [InlineData("123")]
+    [InlineData("\U0001F680")]
+    [InlineData("host")]
+    [InlineData("Host")]
     public async Task HttpTrigger_UnrecoverableName_DoesNotProduceOutput(string name)
     {
         ITemplateInfo template = await _host.GetTemplateAsync("httptrigger", cancellationToken: TestContext.Current.CancellationToken);
@@ -267,6 +268,20 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         result.Status.Should().Be(CreationResultStatus.CreateFailed);
         result.ErrorMessage.Should().Contain("cannot be used as a function name");
         Directory.EnumerateFiles(_host.OutputDirectory, "*", SearchOption.AllDirectories).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task HttpTrigger_LongName_TruncatesBeforeRemovingTrailingUnderscore()
+    {
+        ITemplateInfo template = await _host.GetTemplateAsync("httptrigger", cancellationToken: TestContext.Current.CancellationToken);
+        string expected = new('A', 127);
+
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, $"{expected}-Suffix",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "functions", $"function_{expected}.py"))
+            .Should().ContainAll($"name=\"{expected}\"", $"route=\"{expected}\"");
     }
 
     [Theory]

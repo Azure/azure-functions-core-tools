@@ -37,8 +37,7 @@ internal static class TemplateFixtures
             Path.Combine(Path.GetTempPath(), "func-init-template-tests", Guid.NewGuid().ToString("N")));
 
     public static ITemplaterFactory CreateTemplaterFactory(
-        string home, IEnumerable<ICoreTemplateComponent>? components = null, IInteractionService? interaction = null,
-        ICliVersionProvider? versionProvider = null)
+        string home, IEnumerable<ICoreTemplateComponent>? components = null, IInteractionService? interaction = null)
     {
         interaction ??= Substitute.For<IInteractionService>();
         ICoreTemplateComponent dispatcher = Substitute.For<ICoreTemplateComponent>();
@@ -56,8 +55,7 @@ internal static class TemplateFixtures
         return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
             new FuncTemplateComponentsProvider(registered, [], interaction),
-            new Cli.IO.SystemFileSystem(),
-            versionProvider);
+            new Cli.IO.SystemFileSystem());
     }
 
     /// <summary>
