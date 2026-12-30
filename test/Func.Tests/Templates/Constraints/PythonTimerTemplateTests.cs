@@ -50,7 +50,7 @@ public sealed class PythonTimerTemplateTests : IAsyncDisposable
 
         var result = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
 
-        var constraint = result.Should().ContainSingle().Subject;
+        var constraint = result.Should().ContainSingle(value => value.ConstraintType == "func-stack").Subject;
         constraint.EvaluationStatus.Should().Be(expected);
         $"{constraint.LocalizedErrorMessage} {constraint.CallToAction}".Should().NotContainEquivalentOf("azfunc init");
     }

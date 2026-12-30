@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Orchestrator.RunnableProjects.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 
@@ -61,6 +62,9 @@ internal static class TemplateServiceCollectionExtensions
             services.TryAddSingleton<Lazy<InstalledProjectStackCatalog>>(provider =>
                 new(provider.GetRequiredService<InstalledProjectStackCatalog>));
             services.AddTemplateComponent<ITemplateConstraintFactory, FuncStackConstraintFactory>();
+            services.TryAddSingleton<SafeFunctionNameMacro>();
+            services.AddTemplateComponent<IMacro, SafeFunctionNameMacro>();
+            services.AddTemplateComponent<IGeneratedSymbolMacro, SafeFunctionNameMacro>();
             services.TryAddSingleton<PostActionDispatcher>();
             services.TryAddSingleton<IPlatform, Platform>();
             services.TryAddSingleton<IProcessRunner, ProcessRunner>();

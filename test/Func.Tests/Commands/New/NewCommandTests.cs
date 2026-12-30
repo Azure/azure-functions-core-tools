@@ -19,6 +19,7 @@ using Azure.Functions.Cli.Workloads;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
+using Microsoft.TemplateEngine.Orchestrator.RunnableProjects.Abstractions;
 using NSubstitute;
 using IDirectory = Azure.Functions.Cli.IO.IDirectory;
 using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
@@ -917,7 +918,7 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Theory]
-    [InlineData("--name", "my-func", false)]
+    [InlineData("--name", "---", false)]
     [InlineData("-n", "1bad name", true)]
     public async Task PythonInvalidExplicitName_FailsWithoutWriting(string option, string name, bool defaultFileExists)
     {
@@ -929,11 +930,12 @@ public sealed class NewCommandTests : IDisposable
             File.WriteAllText(fallback, "existing");
         }
 
-        int exitCode = await RunTemplateAsync(CreateCommand(), "httptrigger", option, name, "--non-interactive");
+        int exitCode = await RunTemplateAsync(CreateCommand(templaterFactory: CreatePythonTemplaterFactory()),
+            "httptrigger", option, name, "--non-interactive");
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().ContainSingle().Which.Should().StartWith(
-            $"ERROR: '{name}' is not a valid function name. Use 2-128 ASCII letters");
+            $"ERROR: '{name}' cannot be used as a function name. Use 2-128 ASCII letters");
         if (defaultFileExists)
         {
             Directory.EnumerateFiles(Path.GetDirectoryName(fallback)!).Should().Equal(fallback);
@@ -949,19 +951,50 @@ public sealed class NewCommandTests : IDisposable
     public async Task PythonInvalidPromptedName_RepromptsAndCreatesFunctionWithValidName()
     {
         await InstallPythonTemplatesAsync();
-        ScriptedInteractionService interaction = new(inputs: ["bad-name", "My_Func"]);
+        ScriptedInteractionService interaction = new(inputs: ["---", "My-Func"]);
 
-        int exitCode = await RunTemplateAsync(CreateCommand(interaction), "httptrigger");
+        int exitCode = await RunTemplateAsync(CreateCommand(interaction, CreatePythonTemplaterFactory()), "httptrigger");
 
         exitCode.Should().Be(0, interaction.AllOutput);
         interaction.Lines.Should().ContainInOrder(
             "INPUT: Function name (default: http_trigger)",
-            "WARNING: 'bad-name' is not a valid function name. Use 2-128 ASCII letters, digits, or underscores. Start with a letter and end with a letter or digit.",
+            "WARNING: '---' cannot be used as a function name. Use 2-128 ASCII letters, digits, or underscores. Start with a letter and end with a letter or digit.",
             "INPUT: Function name (default: http_trigger)");
         string functions = Path.Combine(_project, "functions");
         string output = Path.Combine(functions, "function_My_Func.py");
         Directory.EnumerateFiles(functions).Should().Equal(output);
         File.ReadAllText(output).Should().ContainAll("name=\"My_Func\"", "route=\"My_Func\"");
+    }
+
+    [Fact]
+    public async Task PythonNormalizedName_ReportsCreatedNameAndRejectsCollision()
+    {
+        await InstallPythonTemplatesAsync();
+        NewCommand command = CreateCommand(templaterFactory: CreatePythonTemplaterFactory());
+
+        int created = await RunTemplateAsync(command, "httptrigger", "--name", "my-func", "--non-interactive");
+        int collision = await RunTemplateAsync(command, "httptrigger", "--name", "my func", "--non-interactive", "--auth-level", "admin");
+
+        created.Should().Be(0);
+        collision.Should().Be(1);
+        _interaction.Lines.Should().Contain(line => line.StartsWith("SUCCESS: Created function 'my_func' (requested as 'my-func')"));
+        _interaction.Lines.Should().Contain(line => line.StartsWith("ERROR: Cannot create function 'my_func' because these files already exist"));
+        string path = Path.Combine(_project, "functions", "function_my_func.py");
+        Directory.EnumerateFiles(Path.GetDirectoryName(path)!).Should().Equal(path);
+        File.ReadAllText(path).Should().ContainAll("name=\"my_func\"", "route=\"my_func\"", "func.AuthLevel.FUNCTION");
+    }
+
+    [Fact]
+    public async Task PythonGaTemplate_OnPreviewHost_FailsWithoutWriting()
+    {
+        await InstallPythonTemplatesAsync();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(templaterFactory: CreatePythonTemplaterFactory("5.0.0-rc.3")),
+            "httptrigger", "--name", "my-func", "--non-interactive");
+
+        exitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("5.0.0").And.Contain("host");
+        AssertOnlyProjectConfig();
     }
 
     [Theory]
@@ -1749,6 +1782,19 @@ public sealed class NewCommandTests : IDisposable
         return new(
             new CliConfigurationPathsOptions(_home), new FuncTemplateComponentsProvider(components, [], interaction),
             new Cli.IO.SystemFileSystem());
+    }
+
+    private ITemplaterFactory CreatePythonTemplaterFactory(string version = "5.0.0")
+    {
+        ICliVersionProvider versionProvider = Substitute.For<ICliVersionProvider>();
+        versionProvider.Version.Returns(version);
+        SafeFunctionNameMacro macro = new();
+        ICoreTemplateComponent[] components =
+        [
+            CreateComponent(typeof(IMacro), macro),
+            CreateComponent(typeof(IGeneratedSymbolMacro), macro),
+        ];
+        return TemplateFixtures.CreateTemplaterFactory(_home, components, _interaction, versionProvider);
     }
 
     private static ICoreTemplateComponent CreateComponent(Type interfaceType, IIdentifiedComponent instance)

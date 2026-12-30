@@ -263,24 +263,46 @@ internal sealed class NewCreateCommand : TemplateCommand
             return 1;
         }
 
-        string? name = await ResolveNameAsync(template, request.Name, canPrompt, cancellationToken);
-        if (name is null)
+        string? requestedName = request.Name?.Trim();
+        bool prompted = string.IsNullOrEmpty(requestedName);
+        string name;
+        string functionName;
+        ITemplateCreationResult preflight;
+        while (true)
         {
-            return 1;
-        }
+            string? resolvedName = await ResolveNameAsync(template, requestedName, canPrompt, cancellationToken);
+            if (resolvedName is null)
+            {
+                return 1;
+            }
 
-        ITemplateCreationResult preflight = await template.InstantiateAsync(
-            name, outputPath, parameters, force: false, dryRun: true, cancellationToken);
+            name = resolvedName;
+            (preflight, FunctionNameEvaluation? evaluated) = await template.InstantiateItemAsync(
+                name, outputPath, parameters, dryRun: true, cancellationToken);
+            if (evaluated?.Error is not { } error)
+            {
+                functionName = evaluated?.Name ?? name;
+                break;
+            }
+
+            if (!prompted)
+            {
+                WriteError(error);
+                return 1;
+            }
+
+            _interaction.WriteWarning(error);
+        }
 
         if (TemplateOutputGuard.DescribeDisallowedOutput(preflight, itemProject.Engine.RootDirectory.Info.FullName, outputPath) is { } disallowedOutput)
         {
-            WriteError($"Cannot create function '{name}': template '{template.Identity}' would write {disallowedOutput}.");
+            WriteError($"Cannot create function '{functionName}': template '{template.Identity}' would write {disallowedOutput}.");
             return 1;
         }
 
         if (preflight.Status != CreationResultStatus.Success || HasExistingFileChanges(preflight))
         {
-            WriteError(DescribeCreationFailure(template, name, parameters, preflight, outputPath));
+            WriteError(DescribeCreationFailure(template, functionName, parameters, preflight, outputPath));
             return 1;
         }
 
@@ -288,7 +310,7 @@ internal sealed class NewCreateCommand : TemplateCommand
             name, outputPath, parameters, force: false, dryRun: false, cancellationToken);
         if (result.Status != CreationResultStatus.Success)
         {
-            WriteError(DescribeCreationFailure(template, name, parameters, result, outputPath));
+            WriteError(DescribeCreationFailure(template, functionName, parameters, result, outputPath));
             return 1;
         }
 
@@ -307,11 +329,12 @@ internal sealed class NewCreateCommand : TemplateCommand
         cancellationToken.ThrowIfCancellationRequested();
         if ((status & PostActionExecutionStatus.Failure) != 0)
         {
-            WriteError($"Function '{name}' was created, but its post-creation actions did not complete.");
+            WriteError($"Function '{functionName}' was created, but its post-creation actions did not complete.");
             return 1;
         }
 
-        _interaction.WriteSuccess($"Created function '{name}' from template '{template.Identity}'.");
+        string requestedNameNote = functionName == name ? string.Empty : $" (requested as '{name}')";
+        _interaction.WriteSuccess($"Created function '{functionName}'{requestedNameNote} from template '{template.Identity}'.");
         return 0;
     }
 
@@ -558,13 +581,7 @@ internal sealed class NewCreateCommand : TemplateCommand
     private async Task<string?> ResolveNameAsync(
         FuncTemplateInfo template, string? name, bool canPrompt, CancellationToken cancellationToken)
     {
-        FuncTemplateNameValidation? validation = template.HostData.FunctionNameValidation;
         name = name?.Trim();
-        if (name is not null && validation is not null && (name.Length == 0 || !validation.IsValid(name)))
-        {
-            WriteError(DescribeInvalidName(name, validation));
-            return null;
-        }
 
         if (!string.IsNullOrEmpty(name))
         {
@@ -585,19 +602,12 @@ internal sealed class NewCreateCommand : TemplateCommand
             {
                 _interaction.WriteWarning("The function name cannot be blank.");
             }
-            else if (validation is not null && !validation.IsValid(name))
-            {
-                _interaction.WriteWarning(DescribeInvalidName(name, validation));
-            }
             else
             {
                 return name;
             }
         }
     }
-
-    private static string DescribeInvalidName(string name, FuncTemplateNameValidation validation)
-        => $"'{name}' is not a valid function name. {validation.Guidance}";
 
     private int RejectUnrecognizedTokens(IReadOnlyList<string> tokens, FuncTemplateInfo? template = null)
     {

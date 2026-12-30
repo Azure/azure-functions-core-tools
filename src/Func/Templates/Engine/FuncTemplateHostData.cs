@@ -34,11 +34,6 @@ internal sealed class FuncTemplateHostData
     public bool IsHidden { get; init; }
 
     /// <summary>
-    /// Gets the optional validation rule for the built-in function name.
-    /// </summary>
-    public FuncTemplateNameValidation? FunctionNameValidation { get; init; }
-
-    /// <summary>
     /// Parses dotnet-shaped host metadata, rejecting invalid supported fields.
     /// </summary>
     /// <exception cref="JsonException">The JSON or a supported field has an invalid shape.</exception>

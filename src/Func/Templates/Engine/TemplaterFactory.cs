@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 
@@ -12,8 +13,10 @@ namespace Azure.Functions.Cli.Templates.Engine;
 /// <param name="configurationPaths">The service to resolve configuration paths from.</param>
 /// <param name="componentProvider">The provider that builds template engine components.</param>
 /// <param name="fileSystem">The file system the template engine and post actions operate on.</param>
+/// <param name="versionProvider">The CLI version provider.</param>
 internal sealed class TemplaterFactory(
-    CliConfigurationPathsOptions configurationPaths, IFuncTemplateComponentProvider componentProvider, IO.IFileSystem fileSystem)
+    CliConfigurationPathsOptions configurationPaths, IFuncTemplateComponentProvider componentProvider, IO.IFileSystem fileSystem,
+    ICliVersionProvider? versionProvider = null)
     : ITemplaterFactory
 {
     /// <summary>
@@ -27,6 +30,7 @@ internal sealed class TemplaterFactory(
     private readonly IFuncTemplateComponentProvider _componentProvider = componentProvider
         ?? throw new ArgumentNullException(nameof(componentProvider));
     private readonly TemplateEngineFileSystem _fileSystem = new(fileSystem ?? throw new ArgumentNullException(nameof(fileSystem)));
+    private readonly string _hostVersion = (versionProvider ?? AssemblyCliVersionProvider.Instance).Version;
 
     public Templater Create(TemplateEngineContext context)
         => Create(context, checkOnly: false);
@@ -39,7 +43,7 @@ internal sealed class TemplaterFactory(
         ArgumentNullException.ThrowIfNull(context);
         string settingsLocation = Path.Combine(_configurationPaths.Home, SettingsDirectoryName);
         return new Templater(context, settingsLocation, _componentProvider.Get(),
-            GetFileSystem(settingsLocation, checkOnly));
+            GetFileSystem(settingsLocation, checkOnly), _hostVersion);
     }
 
     private IPhysicalFileSystem GetFileSystem(string settingsLocation, bool checkOnly)
@@ -54,7 +58,7 @@ internal sealed class TemplaterFactory(
         string hostSettingsVirtualizationPath = !_fileSystem.DirectoryExists(settingsLocation)
             ? settingsLocation
             : _fileSystem.DirectoryExists(hostSettingsDirectory)
-                ? Path.Combine(hostSettingsDirectory, FuncTemplateEngineHost.CliVersion)
+                ? Path.Combine(hostSettingsDirectory, _hostVersion)
                 : hostSettingsDirectory;
         IPhysicalFileSystem virtualizedFileSystem = new Microsoft.TemplateEngine.Utils.InMemoryFileSystem(
             hostSettingsVirtualizationPath, readOnlyFileSystem);

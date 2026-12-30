@@ -34,9 +34,10 @@ internal sealed class Templater : IDisposable
     /// <param name="settingsLocation">The engine settings directory.</param>
     /// <param name="components">The components to register with the engine.</param>
     /// <param name="fileSystem">The template engine file system.</param>
+    /// <param name="hostVersion">The CLI version reported for host constraints.</param>
     public Templater(
         TemplateEngineContext context, string settingsLocation, IReadOnlyList<ICoreTemplateComponent> components,
-        IPhysicalFileSystem fileSystem)
+        IPhysicalFileSystem fileSystem, string? hostVersion = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsLocation);
@@ -48,7 +49,7 @@ internal sealed class Templater : IDisposable
             .OfType<TemplateNuGetInstallerFactory>()
             .SingleOrDefault();
         _settings = new(
-            new FuncTemplateEngineHost(context, components, fileSystem),
+            new FuncTemplateEngineHost(context, components, fileSystem, hostVersion),
             settingsLocation: settingsLocation,
             environment: new TemplateEngineEnvironment());
         _packageManager = new(_settings);
