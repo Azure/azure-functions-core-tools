@@ -316,6 +316,7 @@ Render into command-scoped private temporary output within defined asset and exp
 - `InstructionDisplayPostActionProcessor` (`AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C`) ports the `dotnet new` instruction display action. It prints the action's description and manual instructions and, when the `executable` argument is set, `Actual command: <executable> <args>`. It always succeeds, so the dispatcher's failure fallback never prints the instructions twice.
 - `IFuncTemplateComponentProvider.Get()` assembles the engine's full component list. Its DI implementation, `FuncTemplateComponentsProvider`, combines built-in engine components, `ICoreTemplateComponent` registrations, and supported workload bridges. `TemplaterFactory` consumes the provider rather than assembling components itself. Workload registrations retain a CLI-owned `ITemplateComponent`; unsupported contracts are ignored when building bridges.
 - Workloads implement the public `IPostActionProcessor : ITemplateComponent` from `Abstractions` and call `builder.AddTemplateComponent<T>()` or the instance overload. The generic overload uses singleton activation through DI; the instance overload leaves disposal with the caller. The CLI adapter projects CLI-owned context types, with no engine types crossing workload assembly load contexts.
+- `TemplaterFactory` adapts the CLI's `Azure.Functions.Cli.IO.IFileSystem` internally. The engine's `IPhysicalFileSystem` is not a workload service; use the CLI filesystem or the entries on `context.Outputs`.
 - `ITemplateFileChangeList.MatchSourcePattern` matches source-relative template globs and returns the corresponding `TemplateFileChange` items; the CLI's `TemplateFileChangeList` implements it with the template engine's glob semantics.
 - `PostActionContext` extension methods provide reusable argument parsing, source matching, and output-relative path resolution.
 - `RestorePostAction` provides the standard restore action ID, configured target selection, overridable fallback when `files` is absent or blank, and per-target execution. Configured patterns with no matches fail; workloads implement applicability and restoration.
@@ -400,7 +401,8 @@ Invalid CLI configuration is reported without replacing it.
 
 ## `azfunc new`
 
-`azfunc new` and `azfunc new create` skip first-run setup and require a template name.
+`azfunc new` and `azfunc new create` skip first-run setup. Without a template or creation options, `azfunc new` shows an
+overview (`--output` is allowed), and bare `azfunc new create` shows command help. Creation still requires a template name.
 Outside an initialized project, an exact reference to an installed project template can enter project creation, and the destination must be
 new or empty. Asking for an installed item outside a project reports `azfunc new app` guidance without
 initializing anything.
@@ -522,9 +524,10 @@ and returns a nonzero exit code if any fail; other packages are still processed.
 Workload template roots are not updated.
 `TemplateNuGetInstallerFactory` replaces the built-in `NuGetInstallerFactory`;
 its `IInstaller` / `ISerializableInstaller` implementation downloads through
-`TemplateCatalog`, verifies signed archive integrity and package identity/type,
-and writes the archive into the managed packages directory. Unsigned archives
-are accepted; only the `FuncTemplate` package type is allowed. No .NET SDK,
+`TemplateCatalog`, verifies package identity/type and the primary author
+signature using the publisher allowlist shared with workload installs, and writes the archive into
+the managed packages directory. Unsigned archives are rejected; only the
+`FuncTemplate` package type is allowed. No .NET SDK,
 template-content pre-scan, or separate provenance registry is needed.
 
 Acquisition resolves one feed: `--source`, then `FUNC_CLI_TEMPLATES_SOURCE`,
@@ -537,13 +540,14 @@ of current feed configuration. Stable packages select stable updates;
 prerelease packages include prerelease candidates. This follows the installer's
 existing policy, without a command-level prerelease override or check-only mode.
 
-The engine owns registration, storage, and discovery. Replacement follows the
-same behavior as `dotnet new install`: it uninstalls the old version before
-invoking the installer for its replacement. Version-resolution failures occur
-before replacement, but acquisition, verification, or package-type failures
-can leave the old package removed. There is no
-backup/restore, forced reinstall workaround, or isolated validation engine.
-Do not run concurrent template mutations against the same CLI home.
+The engine owns registration, storage, and discovery. Before invoking the
+managed provider, the CLI verifies the replacement archive and retains the
+seekable download stream. The installer consumes that same stream after the
+provider removes the old version. Acquisition, verification, or package-type failures therefore leave
+the existing package registered. Storage or registration failures after
+replacement begins can still remove it. There is no backup/restore, forced
+reinstall workaround, or isolated validation engine. Do not run concurrent
+template mutations against the same CLI home.
 
 Standalone packages use the CLI template hive and discovery path. Focused
 integration tests qualify cache refresh during install, replacement, and
@@ -553,7 +557,7 @@ For a known NuGet package ID, the CLI command delegates acquisition and lifecycl
 
 Managed-provider changes raise `TemplatePackagesChanged`; the engine refreshes its source list and checks/rebuilds the cache on subsequent discovery. A package can contain multiple templates; one package per authoring repository is the default publishing model, not an engine restriction.
 
-Remote template search reads a JSON manifest built by scanning NuGet template packages and indexing individual templates. A required name matches template names or short names, ignoring case, and each result identifies its owning package ID; additional filters are deferred. The CLI does not query NuGet SearchQueryService. The search index cache is separate from the local template engine cache, and installation by known package ID does not depend on the search index. Until the Functions index is published to the CDN, `azfunc new search` defaults to the temporary index checked into this repository (`eng/templates/search-index.json`); `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` overrides it. The package-management documentation describes the current package/template fields, Functions package-type validation, allowed install feeds, source/version UX, and failure handling implemented by the catalog, lifecycle, and command layers.
+Remote template search reads a JSON manifest built by scanning NuGet template packages and indexing individual templates. A required name matches template names or short names, ignoring case, and each result identifies its owning package ID; additional filters are deferred. The CLI does not query NuGet SearchQueryService. The search index cache is separate from the local template engine cache, and installation by known package ID does not depend on the search index. `azfunc new search` defaults to the Azure Functions CDN index; `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` overrides it. The package-management documentation describes the current package/template fields, Functions package-type validation, allowed install feeds, source/version UX, and failure handling implemented by the catalog, lifecycle, and command layers.
 <a id="normative-authority"></a>
 
 ## Scope and compatibility
@@ -566,7 +570,7 @@ This document defines the proposed initial contract. Archived task lists are not
 | `azfunc new app` | Stack-owned default selection only; optional additive adoption templates and CLI-owned configuration. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
 | Constraints | Native `func-stack` evaluation and shape validation protect `azfunc new app` and the selected `azfunc new` item; constraint-based item listing is separate. |
-| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `azfunc new install/uninstall/list/update` commands are shipped. `azfunc new search` defaults to a temporary repository-hosted index and can be configured separately from the install feed. |
+| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type, archive-integrity, and publisher checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `azfunc new install/uninstall/list/update` commands are shipped. `azfunc new search` defaults to a temporary repository-hosted index and can be configured separately from the install feed. |
 | Quickstarts | The `func quickstart` command has been removed. Template-first, multi-project, topology/action and browse proposals are deferred. |
 | Umbrella and producer pipeline | Preserve program and producer history, not a requirement to complete all historical changes before the first engine proof. Producer automation remains deferred. |
 

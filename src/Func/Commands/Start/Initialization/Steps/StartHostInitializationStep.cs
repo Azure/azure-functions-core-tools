@@ -70,7 +70,8 @@ internal sealed class StartHostInitializationStep(IHostProcessRunner hostProcess
                 cliConfiguration[$"{CliFunctionsConfigurationSection}:{index}"] = context.Options.Functions[i];
             }
 
-            HostProcessStartContext startContext = new(hostWorkload, hostRunContext, context.Options, cliConfiguration, outputInterceptor);
+            string secretsPath = context.State.HostSecretsPath ?? throw new InvalidOperationException("Host secrets path was not prepared.");
+            HostProcessStartContext startContext = new(hostWorkload, hostRunContext, context.Options, cliConfiguration, secretsPath, outputInterceptor);
             context.State.EventStream = await _hostProcessRunner.StartAsync(startContext, cancellationToken);
         }
 

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Diagnostics;
+using Azure.Functions.Cli.Console;
 
 namespace Azure.Functions.Cli.Telemetry;
 
@@ -77,8 +78,15 @@ internal static class ActivityExtensions
         /// </summary>
         public Activity Fail(Exception exception)
         {
-            activity.AddException(exception);
-            activity.SetStatus(ActivityStatusCode.Error, exception.Message);
+            ArgumentNullException.ThrowIfNull(exception);
+            ActivityTagsCollection tags = new()
+            {
+                ["exception.type"] = exception.GetType().FullName ?? exception.GetType().Name,
+                ["exception.message"] = DiagnosticUrlRedactor.RedactText(exception.Message),
+                ["exception.stacktrace"] = DiagnosticUrlRedactor.RedactText(exception.ToString()),
+            };
+            activity.AddEvent(new ActivityEvent("exception", tags: tags));
+            activity.SetStatus(ActivityStatusCode.Error, DiagnosticUrlRedactor.RedactText(exception.Message));
             activity.SetTag(TelemetryConventions.ErrorType, exception.GetType().FullName);
             return activity;
         }

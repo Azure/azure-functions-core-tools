@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -17,7 +18,8 @@ namespace Azure.Functions.Cli.Commands.Start.Initialization;
 internal sealed class PrepareProjectHostRunInitializationStep(
     ILocalSettingsProvider localSettingsProvider,
     IProcessEnvironment processEnvironment,
-    IInteractionService interaction) : FuncStartInitializationStep
+    IInteractionService interaction,
+    IHostSecretsDirectory hostSecretsDirectory) : FuncStartInitializationStep
 {
     public const string StepId = "prepare_host_run";
 
@@ -29,6 +31,9 @@ internal sealed class PrepareProjectHostRunInitializationStep(
 
     private readonly IInteractionService _interaction = interaction
         ?? throw new ArgumentNullException(nameof(interaction));
+
+    private readonly IHostSecretsDirectory _hostSecretsDirectory = hostSecretsDirectory
+        ?? throw new ArgumentNullException(nameof(hostSecretsDirectory));
 
     public override string Id => StepId;
 
@@ -47,6 +52,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
             ?? throw new InvalidOperationException("Functions worker was not resolved.");
 
         Dictionary<string, string> environmentVariables = BuildEnvironmentVariables(context, project, worker);
+        context.State.HostSecretsPath = _hostSecretsDirectory.GetPath(project.WorkingDirectory.FullName);
 
         // Emit stack-specific startup notices through the structured renderer so JSON mode
         // is not corrupted by plain-text writes.

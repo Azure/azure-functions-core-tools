@@ -50,6 +50,8 @@ internal class HelpCommand : FuncCliCommand
         Arguments.Add(CommandArgument);
     }
 
+    internal override WorkloadRequirement GetWorkloadRequirement(ParseResult parseResult) => WorkloadRequirement.IfInstalled;
+
     protected override Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         string[] commandPath = parseResult.GetValue(CommandArgument) ?? [];

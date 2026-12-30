@@ -158,6 +158,11 @@ internal abstract class TemplateCommand : FuncCliCommand
     protected static bool HasReservedForceOption(ParseResult parseResult)
         => parseResult.Tokens.Any(token => token.Type == TokenType.Option && token.Value == "--force");
 
+    private protected static bool IsBareInvocation(ParseResult parseResult, TemplateCreationRequest request, Option? allowedOption = null)
+        => request.Template is null && request.TemplateTokens.Count == 0
+            && !parseResult.CommandResult.Command.Options.Any(option => option != allowedOption && !option.Recursive
+                && parseResult.GetResult(option) is { Implicit: false });
+
     protected static string? GetMisplacedTemplateNameError(ParseResult parseResult, Argument<string?> templateArgument)
     {
         if (parseResult.GetResult(templateArgument) is not { Tokens.Count: > 0 } argumentResult)
@@ -330,23 +335,5 @@ internal abstract class TemplateCommand : FuncCliCommand
         };
         option.AcceptOnlyFromAmong("yes", "no", "prompt");
         return option;
-    }
-
-    /// <summary>
-    /// Returns the options a template may not redefine: this command's options, excluding
-    /// <paramref name="templateOwnedOptions"/>, and recursive options inherited from parent commands.
-    /// </summary>
-    protected IReadOnlyList<Option> GetReservedOptions(IReadOnlyCollection<Option> templateOwnedOptions)
-    {
-        ArgumentNullException.ThrowIfNull(templateOwnedOptions);
-
-        List<Option> options = [.. Options.Where(option => !templateOwnedOptions.Contains(option))];
-        for (Command? parent = Parents.OfType<Command>().FirstOrDefault(); parent is not null;
-            parent = parent.Parents.OfType<Command>().FirstOrDefault())
-        {
-            options.AddRange(parent.Options.Where(option => option.Recursive));
-        }
-
-        return options;
     }
 }

@@ -2,8 +2,10 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.CommandLine.Invocation;
 using System.CommandLine.Parsing;
 using System.Globalization;
+using Azure.Functions.Cli.Commands.Start;
 using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Host;
@@ -133,7 +135,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
     private readonly CompactDashboardShortcutLabels _shortcutLabels;
     private readonly StartDashboardEventStreamFactory _eventStreamFactory;
     private readonly IOptionsMonitor<HostStartupOptions> _hostStartupOptions;
-    private readonly IReadOnlyList<IStartHostOptionContributor> _startOptionContributors;
+    private IReadOnlyList<StartOptionBinding> _startOptionBindings = [];
     private readonly ITerminalSessionFactory? _terminalFactory;
     private readonly IClipboardWriter? _clipboard;
     private readonly ConsoleInterruptCoordinator? _interrupts;
@@ -146,7 +148,6 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         IOptionsMonitor<HostStartupOptions> hostStartupOptions,
         CompactDashboardShortcutLabels shortcutLabels,
         IPlatform platform,
-        IEnumerable<IStartHostOptionContributor>? startOptionContributors = null,
         StartDashboardEventStreamFactory? eventStreamFactory = null,
         ITerminalSessionFactory? terminalFactory = null,
         IClipboardWriter? clipboard = null,
@@ -174,7 +175,6 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         _shortcutLabels = shortcutLabels;
         _eventStreamFactory = eventStreamFactory ?? new StartDashboardEventStreamFactory();
         _hostStartupOptions = hostStartupOptions;
-        _startOptionContributors = [.. startOptionContributors ?? []];
         _terminalFactory = terminalFactory;
         _clipboard = clipboard;
         _interrupts = interrupts;
@@ -198,22 +198,21 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         Options.Add(DemoFunctionsOption);
         Options.Add(NoAzuriteOption);
         Options.Add(PauseOnErrorOption);
+    }
 
+    internal void BindStackOptions(IEnumerable<IStartHostOptionContributor> contributors)
+    {
         // Contributors can reuse built-in options; those must remain in the general help section.
-        Option[] builtInOptions = [.. Options];
-        var registry = new StartOptionRegistry(this);
-        HashSet<StackDescriptor> contributorStacks = [];
-        foreach (IStartHostOptionContributor contributor in _startOptionContributors)
+        IReadOnlyList<Option> builtInOptions = GetReservedOptions([]);
+        _startOptionBindings = StartOptionBinding.Bind(this, builtInOptions, contributors);
+        foreach (Option option in _startOptionBindings.SelectMany(binding => binding.Options).Except(builtInOptions))
         {
-            StackDescriptor descriptor = contributor.Stack.Descriptor;
-            if (!contributorStacks.Add(descriptor))
-            {
-                throw new InvalidOperationException($"Multiple start option contributors are registered for stack '{descriptor.Identifier}'.");
-            }
+            Options.Add(option);
+        }
 
-            registry.SetActiveStack(descriptor.Identifier);
-            IReadOnlyList<Option> options = contributor.GetStartOptions(registry);
-            RegisterStackOptionHelp(descriptor, options.Except(builtInOptions));
+        foreach (StartOptionBinding binding in _startOptionBindings)
+        {
+            RegisterStackOptionHelp(binding.Descriptor, binding.Options.Except(builtInOptions));
         }
     }
 
@@ -237,8 +236,59 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
         HostStartupOptions hostStartupOptions = GetHostStartupOptions(workingDirectory.Info);
         StartCommandOptions options = CreateStartOptions(parseResult, workingDirectory, mode, hostStartupOptions);
-        await using IDashboardEventSink? eventSink = CreateLogFileSink(options.LogFilePath);
+        DashboardLogFileSink? eventSink = CreateLogFileSink(options.LogFilePath);
+        int? hostExitCode = null;
+        try
+        {
+            int exitCode = await RunHostAsync(options, mode, eventSink, cancellationToken);
+            hostExitCode = exitCode;
+            if (exitCode != 0 && eventSink is not null)
+            {
+                string message = string.Create(CultureInfo.InvariantCulture, $"The host exited with code {exitCode}.");
+                await TryWriteLogFileFailureAsync(eventSink, message, cancellationToken);
+            }
 
+            return exitCode;
+        }
+        catch (Exception ex) when (hostExitCode is null && ex is not OperationCanceledException && eventSink is not null)
+        {
+            await TryWriteLogFileFailureAsync(eventSink, ex.Message, cancellationToken);
+            throw;
+        }
+        finally
+        {
+            if (eventSink is not null)
+            {
+                try
+                {
+                    await eventSink.DisposeAsync();
+                }
+                catch (IOException ex) when (hostExitCode is not 0)
+                {
+                    _interaction.WriteWarning($"Could not close the log file: {DiagnosticUrlRedactor.RedactText(ex.Message)}");
+                }
+            }
+        }
+    }
+
+    private async Task TryWriteLogFileFailureAsync(DashboardLogFileSink eventSink, string message, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await eventSink.WriteFailureAsync(message, cancellationToken);
+        }
+        catch (IOException ex)
+        {
+            _interaction.WriteWarning($"Could not write the failure to the log file: {DiagnosticUrlRedactor.RedactText(ex.Message)}");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Keep the original run failure if cancellation interrupts diagnostic output.
+        }
+    }
+
+    private async Task<int> RunHostAsync(StartCommandOptions options, OutputMode mode, IDashboardEventSink? eventSink, CancellationToken cancellationToken)
+    {
         var initializationContext = new StartInitializationContext(
             options,
             _versionProvider.Version,
@@ -352,7 +402,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         {
             // Project cleanup runs after the host outcome is known, so keep the
             // original host result primary and surface cleanup as a warning.
-            _interaction.WriteWarning($"Project cleanup failed: {ex.Message}");
+            _interaction.WriteWarning($"Project cleanup failed: {DiagnosticUrlRedactor.RedactText(ex.Message)}");
         }
     }
 
@@ -391,7 +441,12 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         string runtime = failure.GetAttribute<string>(HostLogAttributeKeys.WorkerRuntime) ?? "language";
         string message = $"The {runtime} worker failed and could not be restarted, so the host stopped.";
 
-        return failure.ExceptionDetails is { } cause ? $"{message} Cause: {cause.FormatSummary()}" : message;
+        if (failure.ExceptionDetails is { } cause)
+        {
+            message += $" Cause: {cause.FormatSummary()}";
+        }
+
+        return DiagnosticUrlRedactor.RedactText(message);
     }
 
     private HostStartupOptions GetHostStartupOptions(DirectoryInfo projectDirectory)
@@ -399,7 +454,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             ? _hostStartupOptions.CurrentValue
             : _hostStartupOptions.Get(Path.GetFullPath(projectDirectory.FullName));
 
-    private static IDashboardEventSink? CreateLogFileSink(string? path)
+    private static DashboardLogFileSink? CreateLogFileSink(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -449,9 +504,22 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
     private IReadOnlyDictionary<IProjectStack, StartHostConfiguration> BuildStackHostConfigurations(ParseResult parseResult)
     {
         Dictionary<IProjectStack, StartHostConfiguration> configurations = [with(ReferenceEqualityComparer.Instance)];
-        foreach (IStartHostOptionContributor contributor in _startOptionContributors)
+        foreach (StartOptionBinding binding in _startOptionBindings)
         {
-            configurations.Add(contributor.Stack, contributor.Configure(parseResult));
+            StartHostConfiguration configuration;
+            try
+            {
+                configuration = binding.Configure(parseResult);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or GracefulException)
+            {
+                var graceful = ex as GracefulException;
+                string? verboseMessage = graceful is null && IsVerbose(parseResult) ? ex.ToString() : graceful?.VerboseMessage;
+                throw new GracefulException($"Stack '{binding.Descriptor.Identifier}' could not configure its run options: {ex.Message}",
+                    ex, isUserError: graceful?.IsUserError == true, verboseMessage: verboseMessage);
+            }
+
+            configurations.Add(binding.Stack, configuration);
         }
 
         return configurations;
@@ -519,6 +587,14 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
         return Default;
     }
+
+    internal override bool WritesJsonOutput(ParseResult parseResult) => UsesJsonFormat(parseResult, FormatOption);
+
+    // Run streams NDJSON rather than a single JSON document with a failure envelope.
+    internal override bool ReservesStandardOutput(ParseResult parseResult) => false;
+
+    internal override bool SuppressParseErrorHelp(ParseResult parseResult) =>
+        parseResult.Action is ParseErrorAction && WritesJsonOutput(parseResult);
 
     // Every run format stops the host, workers and managed Azurite before returning, so it needs the whole shutdown,
     // not the parser's two-second limit. The bounded host and Azurite stop timeouts keep the wait finite.

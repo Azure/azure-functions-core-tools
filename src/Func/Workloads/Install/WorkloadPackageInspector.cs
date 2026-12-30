@@ -11,7 +11,10 @@ namespace Azure.Functions.Cli.Workloads.Install;
 internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataReader, WorkloadRidPackageSelector ridPackageSelector)
     : IWorkloadPackageInspector
 {
-    private static readonly VersionRange _supportedContractVersionRange = VersionRange.Parse("[0.0,1.0]");
+    private static readonly Version _abstractionsVersion = typeof(Workload).Assembly.GetName().Version!;
+    private static readonly VersionRange _supportedContractVersionRange = new(
+        new NuGetVersion(_abstractionsVersion.Major, 0, 0), includeMinVersion: true,
+        new NuGetVersion(_abstractionsVersion.Major, _abstractionsVersion.Minor, 0), includeMaxVersion: true);
 
     private readonly IWorkloadMetadataReader _metadataReader = metadataReader ?? throw new ArgumentNullException(nameof(metadataReader));
     private readonly WorkloadRidPackageSelector _ridPackageSelector = ridPackageSelector ?? throw new ArgumentNullException(nameof(ridPackageSelector));
@@ -111,11 +114,13 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
 
             Version version = type.Version;
             NuGetVersion contractVersion = new(version.Major, version.Minor, 0);
-            if (!_supportedContractVersionRange.Satisfies(contractVersion))
+            if (version is not { Major: 0, Minor: 0 } && !_supportedContractVersionRange.Satisfies(contractVersion))
             {
                 throw new InvalidWorkloadException(
                     $"Package '{packageId}' {packageVersion} declares unsupported workload contract version {version} for '{type.Name}'. " +
-                    $"This CLI supports contract version range {_supportedContractVersionRange}. Update the CLI or choose a compatible workload version.");
+                    "This CLI supports contract versions in " +
+                    $"[{_abstractionsVersion.Major}.0, {_abstractionsVersion.ToString(2)}]. " +
+                    "Update the CLI or choose a compatible workload version.");
             }
         }
     }

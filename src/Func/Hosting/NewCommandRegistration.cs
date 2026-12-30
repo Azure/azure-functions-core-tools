@@ -28,6 +28,7 @@ internal static class NewCommandRegistration
         services.AddSingleton<NewInstallCommand>();
         services.AddSingleton<NewUninstallCommand>();
         services.AddSingleton<NewUpdateCommand>();
+        services.AddSingleton<NewOverview>();
         services.AddSingleton<FuncCliCommand, NewCommand>();
 
         return services;

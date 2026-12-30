@@ -244,7 +244,7 @@ internal sealed class FirstRunCoordinator(
             // command: they explicitly asked us to try setup, and the
             // command they typed may still succeed (or fail with its own
             // clearer error).
-            _interaction.WriteWarning($"Setup did not complete: {ex.Message}");
+            _interaction.WriteWarning($"Setup did not complete: {DiagnosticUrlRedactor.RedactText(ex.Message)}");
             return false;
         }
     }

@@ -3,12 +3,14 @@
 
 using System.CommandLine;
 using System.CommandLine.Help;
+using System.CommandLine.Invocation;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -32,9 +34,59 @@ namespace Azure.Functions.Cli;
 internal static class Parser
 {
     /// <summary>
+    /// Returns whether a parse of the built-in command tree needs installed workloads loaded.
+    /// </summary>
+    /// <remarks>
+    /// Without workloads, a workload command parses as an unmatched token or as a built-in command after one, so any
+    /// unmatched token or parse error requires activation and a reparse with the complete tree.
+    /// </remarks>
+    internal static WorkloadRequirement GetWorkloadRequirement(ParseResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (result.Errors.Count > 0 || result.UnmatchedTokens.Count > 0)
+        {
+            return WorkloadRequirement.Required;
+        }
+
+        return result.CommandResult.Command switch
+        {
+            FuncCliCommand command => command.GetWorkloadRequirement(result),
+            FuncRootCommand when result.Action is VersionOptionAction => WorkloadRequirement.None,
+            FuncRootCommand => WorkloadRequirement.IfInstalled,
+            _ => WorkloadRequirement.Required,
+        };
+    }
+
+    /// <summary>
+    /// Creates a parser configuration that reuses each response file's expansion, so every parse in one invocation
+    /// sees the same tokens even if the file changes in between.
+    /// </summary>
+    internal static ParserConfiguration CreateInvocationConfiguration()
+    {
+        ParserConfiguration configuration = new() { EnablePosixBundling = false };
+        TryReplaceToken replaceToken = configuration.ResponseFileTokenReplacer!;
+        var replacements = new Dictionary<string, (bool Success, IReadOnlyList<string>? Tokens, string? Error)>(StringComparer.Ordinal);
+
+        configuration.ResponseFileTokenReplacer = (string token, out IReadOnlyList<string>? tokens, out string? error) =>
+        {
+            if (!replacements.TryGetValue(token, out (bool Success, IReadOnlyList<string>? Tokens, string? Error) replacement))
+            {
+                bool success = replaceToken(token, out tokens, out error);
+                replacements.Add(token, (success, tokens, error));
+                return success;
+            }
+
+            (bool replaced, tokens, error) = replacement;
+            return replaced;
+        };
+
+        return configuration;
+    }
+
+    /// <summary>
     /// Parses CLI arguments and validates command-specific parse details.
     /// </summary>
-    public static ParseResult Parse(RootCommand rootCommand, string[] arguments)
+    public static ParseResult Parse(RootCommand rootCommand, string[] arguments, ParserConfiguration? configuration = null)
     {
         ArgumentNullException.ThrowIfNull(rootCommand);
         ArgumentNullException.ThrowIfNull(arguments);
@@ -42,16 +94,146 @@ internal static class Parser
         // Preserve inline values before System.CommandLine splits them.
         List<string> originalTokens = [.. arguments];
         // TODO: Validate inline Boolean options originating in response files.
-        ParserConfiguration configuration = new() { EnablePosixBundling = false };
+        configuration ??= new() { EnablePosixBundling = false };
 
         ParseResult result = rootCommand.Parse(arguments, configuration);
         result = ReparseNewTemplateRoute(rootCommand, result, originalTokens, configuration);
+        result = ValidateOptionLikeArguments(rootCommand, result, originalTokens, configuration);
         if (result.CommandResult.Command is FuncCliCommand command && ReferenceEquals(result.Action, command.Action))
         {
             command.ValidateParseResult(result, originalTokens);
         }
 
         return result;
+    }
+
+    private static ParseResult ValidateOptionLikeArguments(
+        RootCommand rootCommand,
+        ParseResult parseResult,
+        IReadOnlyList<string> originalTokens,
+        ParserConfiguration configuration)
+    {
+        if (parseResult.CommandResult.Command is not FuncCliCommand command
+            || (parseResult.Action is not ParseErrorAction && !ReferenceEquals(parseResult.Action, command.Action))
+            || !command.TreatUnmatchedTokensAsErrors)
+        {
+            return parseResult;
+        }
+
+        List<(CommandResult Scope, Token Token)>? optionLikeArguments = null;
+        for (CommandResult? scope = parseResult.CommandResult; scope is not null; scope = scope.Parent as CommandResult)
+        {
+            if (!scope.Command.TreatUnmatchedTokensAsErrors)
+            {
+                continue;
+            }
+
+            foreach (ArgumentResult argumentResult in scope.Children.OfType<ArgumentResult>())
+            {
+                foreach (Token token in argumentResult.Tokens)
+                {
+                    if (token.Value.Length > 1 && token.Value[0] == '-'
+                        && !IsNegativeNumericValue(argumentResult.Argument, token.Value))
+                    {
+                        (optionLikeArguments ??= []).Add((scope, token));
+                    }
+                }
+            }
+        }
+
+        if (optionLikeArguments is null)
+        {
+            return parseResult;
+        }
+
+        HashSet<Token> tokensBeforeTerminator = [with(ReferenceEqualityComparer.Instance)];
+        foreach (Token token in parseResult.Tokens)
+        {
+            if (token.Type == TokenType.DoubleDash)
+            {
+                break;
+            }
+
+            tokensBeforeTerminator.Add(token);
+        }
+
+        List<string> errors = [];
+        foreach ((CommandResult scope, Token token) in optionLikeArguments)
+        {
+            if (tokensBeforeTerminator.Contains(token))
+            {
+                int valueSeparator = token.Value.IndexOfAny(['=', ':']);
+                string optionName = valueSeparator < 0 ? token.Value : token.Value[..valueSeparator];
+                if (!IsKnownOption(scope, optionName))
+                {
+                    string error = $"Unrecognized option '{optionName}'.";
+                    if (!parseResult.Errors.Any(existing => existing.Message == error))
+                    {
+                        errors.Add(error);
+                    }
+                }
+            }
+        }
+
+        if (errors.Count == 0)
+        {
+            return parseResult;
+        }
+
+        if (parseResult.Action is ParseErrorAction && parseResult.Errors.Count > 0)
+        {
+            // An existing error result already shares the parser's diagnostic list and won't dispatch the command.
+            AddErrors(parseResult.CommandResult);
+            return parseResult;
+        }
+
+        // Only the selected command runs command validators. Report ancestor errors there too.
+        Action<CommandResult> validator = AddErrors;
+        command.Validators.Add(validator);
+        try
+        {
+            return rootCommand.Parse(originalTokens, configuration);
+        }
+        finally
+        {
+            command.Validators.Remove(validator);
+        }
+
+        void AddErrors(CommandResult result)
+        {
+            foreach (string error in errors)
+            {
+                result.AddError(error);
+            }
+        }
+    }
+
+    private static bool IsKnownOption(CommandResult scope, string name)
+    {
+        for (CommandResult? current = scope; current is not null; current = current.Parent as CommandResult)
+        {
+            foreach (Option option in current.Command.Options)
+            {
+                if ((current == scope || option.Recursive) && (option.Name == name || option.Aliases.Contains(name)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsNegativeNumericValue(Argument argument, string value)
+    {
+        Type type = Nullable.GetUnderlyingType(argument.ValueType) ?? argument.ValueType;
+        return (type == typeof(sbyte) && sbyte.TryParse(value, out _))
+            || (type == typeof(short) && short.TryParse(value, out _))
+            || (type == typeof(int) && int.TryParse(value, out _))
+            || (type == typeof(long) && long.TryParse(value, out _))
+            || (type == typeof(float) && float.TryParse(value, out _))
+            || (type == typeof(double) && double.TryParse(value, out _))
+            || (type == typeof(decimal) && decimal.TryParse(value, out _));
     }
 
     /// <summary>
@@ -174,6 +356,11 @@ internal static class Parser
             }
 
             rootCommand.Subcommands.Add(command);
+            if (command is StartCommand start)
+            {
+                // Recursive options are visible only after the command has a parent.
+                start.BindStackOptions(services.GetServices<IStartHostOptionContributor>());
+            }
         }
 
         // Second pass: workload-contributed commands. A command that

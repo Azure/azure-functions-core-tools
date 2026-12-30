@@ -22,6 +22,7 @@ internal static class WorkloadInstallRegistration
         services.AddSingleton<IWorkloadPackageSource, WorkloadPackageSource>();
         services.AddSingleton<IWorkloadPackageTrust, WorkloadPackageTrust>();
         services.AddSingleton<WorkloadDirectoryReplacer>();
+        services.AddSingleton<IWorkloadPurgeService, WorkloadPurgeService>();
         services.AddSingleton<IWorkloadDeploymentService, WorkloadDeploymentService>();
         services.AddSingleton<IWorkloadInstaller, WorkloadInstaller>();
 

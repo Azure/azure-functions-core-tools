@@ -47,6 +47,8 @@ internal class SpectreInteractionService : IInteractionService
         && _stdout.Profile.Capabilities.Ansi
         && CanSelect;
 
+    public bool CanConfirm => _stdout.Profile.Capabilities.Interactive && !System.Console.IsInputRedirected;
+
     private bool CanSelect => _stderr.Profile.Capabilities.Interactive && _stderr.Profile.Capabilities.Ansi;
 
     public bool CanUseFullScreen(ITerminalSessionFactory factory)

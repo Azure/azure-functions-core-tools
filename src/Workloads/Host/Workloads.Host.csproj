@@ -13,6 +13,8 @@
     <PackAsWorkload>true</PackAsWorkload>
     <WorkloadKind>content</WorkloadKind>
     <WorkloadAlias>host</WorkloadAlias>
+    <!-- Resolve the host's dependency graph exactly as WebHost declares it. -->
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
   <ItemGroup>

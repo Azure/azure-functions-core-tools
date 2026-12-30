@@ -14,12 +14,22 @@ namespace Azure.Functions.Cli.Workloads.Loading;
 /// collectible <see cref="WorkloadLoadContext"/> so dependency versions
 /// don't collide across workloads.
 /// </summary>
-internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider) : IWorkloadLoader
+internal sealed class WorkloadLoader(
+    IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider, WorkloadAssemblyCompatibilityChecker compatibilityChecker)
+    : IWorkloadLoader
 {
     private readonly IWorkloadRuntimeIdentifierProvider _runtimeIdentifierProvider = runtimeIdentifierProvider
         ?? throw new ArgumentNullException(nameof(runtimeIdentifierProvider));
 
+    private readonly WorkloadAssemblyCompatibilityChecker _compatibilityChecker = compatibilityChecker
+        ?? throw new ArgumentNullException(nameof(compatibilityChecker));
+
     public WorkloadLoader() : this(new WorkloadRuntimeIdentifierProvider())
+    {
+    }
+
+    public WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider)
+        : this(runtimeIdentifierProvider, new WorkloadAssemblyCompatibilityChecker())
     {
     }
 
@@ -89,6 +99,15 @@ internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeI
 
         WorkloadLoadContext loadContext = new(entry.PackageId, assemblyPath);
         Assembly assembly = loadContext.LoadFromAssemblyPath(assemblyPath);
+        try
+        {
+            _compatibilityChecker.Validate(entry.PackageId, assembly.GetReferencedAssemblies());
+        }
+        catch (InvalidWorkloadException)
+        {
+            loadContext.Unload();
+            throw;
+        }
 
         Type? type = assembly.GetType(entryPoint.Type, throwOnError: false) ?? throw new InvalidWorkloadException(
                 $"[{entry.PackageId}] Could not load workload: type '{entryPoint.Type}' was not found in '{entryPoint.AssemblyPath}' (install path: '{installPath}').");

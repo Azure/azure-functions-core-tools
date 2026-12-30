@@ -37,7 +37,10 @@ internal static class BuiltInCommands
 
         services.AddSingleton<FuncCliCommand, LegacyInitCommand>();
         services.AddNewCommand();
-        services.AddSingleton<FuncCliCommand, StartCommand>();
+
+        // Rebuilding the tree must not reuse another root's run options or validators.
+        services.AddTransient<FuncCliCommand, StartCommand>();
+
         services.AddSingleton<FuncCliCommand, PackCommand>();
         services.AddSingleton<FuncCliCommand, PublishCommand>();
         services.AddSingleton<FuncCliCommand, UpdateCommand>();

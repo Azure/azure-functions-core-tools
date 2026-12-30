@@ -50,6 +50,23 @@ internal static class BundleHelpers
         };
 
     /// <summary>
+    /// Filters bundle workload versions to the installed channel, or stable for a fresh install.
+    /// Returns <see langword="null"/> for other workloads.
+    /// </summary>
+    public static Func<NuGetVersion, bool>? GetWorkloadChannelFilter(string packageId, NuGetVersion? currentVersion, bool includePrerelease)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+
+        if (!string.Equals(packageId, IInstalledBundleWorkloads.BundleWorkloadPackageId, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        BundleChannel channel = currentVersion is null ? BundleChannel.Stable : GetBundleChannel(currentVersion);
+        return version => MatchesChannel(version, channel, includePrerelease);
+    }
+
+    /// <summary>
     /// Determines whether <paramref name="version"/> belongs to <paramref name="channel"/>.
     /// Preview and experimental match prerelease versions whose label identifies that channel.
     /// Stable matches released versions, plus prerelease builds of the stable channel

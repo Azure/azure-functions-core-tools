@@ -33,6 +33,11 @@ internal interface IInteractionService
     public bool IsInteractive { get; }
 
     /// <summary>
+    /// Gets whether a yes/no prompt can read terminal input.
+    /// </summary>
+    public bool CanConfirm => IsInteractive;
+
+    /// <summary>
     /// True when stdout is reserved for a machine-readable result, so text output goes to stderr.
     /// </summary>
     public bool IsStandardOutputReserved { get; }

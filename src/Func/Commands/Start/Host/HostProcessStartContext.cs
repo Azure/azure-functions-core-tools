@@ -12,4 +12,5 @@ internal sealed record HostProcessStartContext(
     FunctionsProjectHostRunContext HostRunContext,
     StartCommandOptions Options,
     IReadOnlyDictionary<string, string> CliConfiguration,
+    string SecretsPath,
     IHostOutputInterceptor? OutputInterceptor = null);

@@ -39,6 +39,7 @@ public sealed class NewCommandTests : IDisposable
     private readonly TestInteractionService _interaction = new();
     private readonly IFunctionsProjectResolver _projectResolver = Substitute.For<IFunctionsProjectResolver>();
     private readonly IProjectStackConfiguration _configuration = Substitute.For<IProjectStackConfiguration>();
+    private readonly Cli.IO.IFileSystem _fileSystem = Substitute.For<Cli.IO.IFileSystem>();
 
     public NewCommandTests()
     {
@@ -47,6 +48,12 @@ public sealed class NewCommandTests : IDisposable
         _project = Path.Combine(_root, "project");
         Directory.CreateDirectory(_project);
         _configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(HasProjectConfig: true));
+
+        // Run as if the user invoked the command from the project folder.
+        SystemFileSystem system = new();
+        _fileSystem.CurrentDirectory.Returns(system.GetDirectory(_project));
+        _fileSystem.GetDirectory(Arg.Any<string>()).Returns(call => system.GetDirectory(call.Arg<string>()));
+        _fileSystem.GetFile(Arg.Any<string>()).Returns(call => system.GetFile(call.Arg<string>()));
     }
 
     public void Dispose()
@@ -387,7 +394,7 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders", "--non-interactive");
 
         exitCode.Should().Be(0, _interaction.AllOutput);
-        _interaction.Lines.Should().Equal($"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs");
+        _interaction.Lines.Should().Equal($"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.");
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
     }
 
@@ -751,26 +758,90 @@ public sealed class NewCommandTests : IDisposable
         exitCode.Should().Be(0, interaction.AllOutput);
         interaction.Lines.Should().Equal(
             "INPUT: Function name (default: HttpFunction)",
-            $"SUCCESS: Created function 'HttpFunction' from template '{CSharpHttp}'.",
-            "  ./HttpFunction.cs");
+            $"SUCCESS: Created function 'HttpFunction' from template '{CSharpHttp}'.");
+    }
+
+    [Fact]
+    public async Task BareCommand_ShowsSameLimitedOverviewWithOrWithoutOutput()
+    {
+        WriteHiddenTemplate();
+        for (int i = 0; i < 8; i++)
+        {
+            TemplateFixtures.WriteFunctionTemplate(
+                _packages, $"Func.Tests.Overview{i}", "C#", name: $"Example {i}", shortName: $"example{i}");
+        }
+
+        // The project templates sort after the row cap, and share their usable short name.
+        TemplateFixtures.WriteListedTemplate(
+            _packages, "Func.Tests.ZetaProject.CSharp", "Zeta project", ["list", "zeta-proj"], language: "C#", type: "project");
+        TemplateFixtures.WriteListedTemplate(
+            _packages, "Func.Tests.ZetaProject.FSharp", "Zeta project", ["zeta-proj"], language: "F#", type: "project");
+
+        await InstallAsync();
+        ScriptedInteractionService withOutput = new();
+        string destination = Path.Combine(_root, "missing");
+
+        int bareExit = await InvokeAsync(CreateCommand(_interaction), []);
+        int outputExit = await InvokeAsync(CreateCommand(withOutput), ["-o", destination]);
+
+        bareExit.Should().Be(0);
+        outputExit.Should().Be(0);
+        withOutput.Lines.Should().Equal(_interaction.Lines);
+        _interaction.Lines.Count(line => line.StartsWith("  ROW:", StringComparison.Ordinal)).Should().Be(6);
+        _interaction.Lines.Should().ContainInOrder(
+            "HINT: Create from a specific template outside any existing Functions project.",
+            "  azfunc new zeta-proj --language C# --output <new-or-empty-directory>",
+            "HINT: Add an item inside an initialized project using that language.",
+            "  azfunc new example0 --language C#");
+        _interaction.AllOutput.Should().NotContain("Hidden trigger").And.NotContain("Example 6")
+            .And.NotContain("Zeta project").And.NotContain("INPUT:");
+        await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+        Directory.Exists(destination).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task BareCommand_AliasAlsoMatchesHiddenTemplateInSameLanguage_ShowsPlaceholder()
+    {
+        TemplateFixtures.WriteListedTemplate(
+            _packages, "Func.Tests.Project", "Example project", ["example"], language: "C#", type: "project");
+        TemplateFixtures.WriteFunctionTemplate(
+            _packages, "Func.Tests.Hidden", "C#", name: "example", shortName: "hidden", hostJson: """{"isHidden":true}""");
+        await InstallAsync();
+
+        int exitCode = await InvokeAsync(CreateCommand(_interaction), []);
+
+        exitCode.Should().Be(0);
+        _interaction.AllOutput.Should().Contain("azfunc new <project-template> --language <language> --output <new-or-empty-directory>")
+            .And.NotContain("azfunc new example --language C#");
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task BareCommand_RequiresTemplate(bool create)
+    public async Task BareCommand_WithoutAvailableExamples_ShowsStaticGuidance(bool unreadable)
     {
         ScriptedInteractionService interaction = new();
-        ITemplaterFactory templaterFactory = Substitute.For<ITemplaterFactory>();
+        ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(_home);
+        if (unreadable)
+        {
+            factory = Substitute.For<ITemplaterFactory>();
+            factory.CreateForCheckOnly(Arg.Any<TemplateEngineContext>()).Returns(_ => throw new IOException("Template data unavailable."));
+        }
 
-        int exitCode = await InvokeAsync(CreateCommand(interaction, templaterFactory), create ? ["create"] : []);
+        int exitCode = await InvokeAsync(CreateCommand(interaction, factory), []);
 
-        exitCode.Should().Be(1);
-        interaction.Lines.Should().Equal(create
-            ? "ERROR: Specify a template name after 'azfunc new create'. Run 'azfunc new list' to find installed templates."
-            : "ERROR: Specify a template name after 'azfunc new'. Run 'azfunc new list' to find installed templates.");
-        await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
-        templaterFactory.DidNotReceiveWithAnyArgs().Create(default!);
+        exitCode.Should().Be(0);
+        interaction.AllOutput.Should().Contain("azfunc new <project-template> --language <language> --output <new-or-empty-directory>")
+            .And.Contain("azfunc new <item-template> --language <language>")
+            .And.Contain("azfunc new <template> --help")
+            .And.Contain("azfunc new list").And.Contain("azfunc new search <term>").And.Contain("azfunc new --help");
+        if (!unreadable)
+        {
+            interaction.AllOutput.Should().Contain("Install templates with 'azfunc workload install <id>' or 'azfunc new install <package-id>'.");
+        }
+
+        interaction.AllOutput.Contains("WARNING:", StringComparison.Ordinal).Should().Be(unreadable);
+        Directory.Exists(_home).Should().BeFalse();
     }
 
     [Theory]
@@ -789,7 +860,7 @@ public sealed class NewCommandTests : IDisposable
         ITemplaterFactory templaterFactory = Substitute.For<ITemplaterFactory>();
         string output = existingProject ? _project : Path.Combine(_root, "missing");
         string[] args = [.. (create ? (string[])["create"] : []), "--output", output,
-            .. (nonInteractive ? (string[])["--non-interactive"] : [])];
+            .. (nonInteractive ? (string[])["--non-interactive=false"] : ["--name", "Example"])];
 
         int exitCode = await InvokeAsync(CreateCommand(interaction, templaterFactory), args);
 
@@ -799,6 +870,7 @@ public sealed class NewCommandTests : IDisposable
             : "ERROR: Specify a template name after 'azfunc new'. Run 'azfunc new list' to find installed templates.");
         await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         templaterFactory.DidNotReceiveWithAnyArgs().Create(default!);
+        templaterFactory.DidNotReceiveWithAnyArgs().CreateForCheckOnly(default!);
         if (existingProject)
         {
             AssertOnlyProjectConfig();
@@ -841,8 +913,7 @@ public sealed class NewCommandTests : IDisposable
             "INPUT: Function name (default: HttpFunction)",
             "WARNING: The function name cannot be blank.",
             "INPUT: Function name (default: HttpFunction)",
-            $"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.",
-            "  ./Orders.cs");
+            $"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.");
     }
 
     [Theory]
@@ -1052,11 +1123,30 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            "ERROR: Cannot create function 'Orders' because these files already exist: ./Orders.cs. "
+            "ERROR: Cannot create function 'Orders' because these files already exist: Orders.cs. "
                 + "Choose a different function name or move the existing files.");
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("existing");
         File.ReadAllText(Path.Combine(_project, "keep.txt")).Should().Be("keep");
         Directory.EnumerateFileSystemEntries(_project).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task ExistingFile_InOutputSubdirectory_ReportsPathRelativeToCurrentDirectory()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string output = Path.Combine(_project, "Http");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "Orders.cs"), "existing");
+
+        int exitCode = await InvokeAsync(CreateCommand(), ["http", "--output", output, "--name", "Orders"]);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: Cannot create function 'Orders' because these files already exist: {Path.Combine("Http", "Orders.cs")}. "
+                + "Choose a different function name or move the existing files.");
+        File.ReadAllText(Path.Combine(output, "Orders.cs")).Should().Be("existing");
     }
 
     [Theory]
@@ -1235,7 +1325,7 @@ public sealed class NewCommandTests : IDisposable
         if (succeeds)
         {
             _interaction.Lines.Should().NotContain(line => line.StartsWith("ERROR:", StringComparison.Ordinal))
-                .And.EndWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs"]);
+                .And.EndWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'."]);
         }
         else
         {
@@ -1271,7 +1361,7 @@ public sealed class NewCommandTests : IDisposable
         interaction.Lines.Should().NotContain(line => line.StartsWith("ERROR:", StringComparison.Ordinal))
             .And.Contain(line => line.StartsWith("WARNING: Execution of 'Run script' post action", StringComparison.Ordinal))
             .And.Contain("Manual instructions: Register the function manually.");
-        interaction.Lines.Should().EndWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs"]);
+        interaction.Lines.Should().EndWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'."]);
     }
 
     [Theory]
@@ -1520,13 +1610,13 @@ public sealed class NewCommandTests : IDisposable
         IInteractionService console = interaction ?? _interaction;
         ITemplaterFactory factory = templaterFactory ?? TemplateFixtures.CreateTemplaterFactory(_home);
         NewAppTemplateHandler handler = CreateAppTemplateHandler(console, factory);
-        return NewCommandBuilder.Create(console, _projectResolver, factory, _configuration, handler);
+        return NewCommandBuilder.Create(console, _projectResolver, factory, _configuration, handler, fileSystem: _fileSystem);
     }
 
     private NewAppTemplateHandler CreateAppTemplateHandler(IInteractionService console, ITemplaterFactory factory)
         => new(new NewAppWorkflow(console, Substitute.For<IWorkloadHintRenderer>(), _configuration, new InstalledProjectStackCatalog([]),
             _projectResolver, Substitute.For<IHostJsonBundleSectionReader>(), new InstalledBundleScanner(Substitute.For<IInstalledBundleWorkloads>())),
-            factory, new SystemFileSystem());
+            factory, _fileSystem);
 
     private async Task InstallAsync(bool includeBasicPackage = false)
     {

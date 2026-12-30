@@ -68,6 +68,10 @@ internal sealed class SetupRenderer(IInteractionService interaction, SetupOutput
 
     public void DependencyResult(SetupProfileScope profileScope, SetupDependency dependency, SetupDependencyResult result)
     {
+        string message = result.Status is SetupDependencyStatus.Failed or SetupDependencyStatus.SatisfiedFallback
+            ? DiagnosticUrlRedactor.RedactText(result.Message)
+            : result.Message;
+        string? warning = result.Warning is null ? null : DiagnosticUrlRedactor.RedactText(result.Warning);
         if (_outputMode == SetupOutputMode.Json)
         {
             Dictionary<string, object?> payload = DependencyPayload(profileScope, dependency);
@@ -79,10 +83,10 @@ internal sealed class SetupRenderer(IInteractionService interaction, SetupOutput
             }
 
             payload["version"] = result.Version;
-            payload["message"] = result.Message;
-            if (result.Warning is not null)
+            payload["message"] = message;
+            if (warning is not null)
             {
-                payload["warning"] = result.Warning;
+                payload["warning"] = warning;
             }
 
             WriteEvent("dependency.result", payload);
@@ -100,7 +104,7 @@ internal sealed class SetupRenderer(IInteractionService interaction, SetupOutput
                 break;
 
             case SetupDependencyStatus.SatisfiedFallback:
-                _interaction.WriteWarning(result.Message);
+                _interaction.WriteWarning(message);
                 break;
 
             case SetupDependencyStatus.Skipped:
@@ -108,13 +112,13 @@ internal sealed class SetupRenderer(IInteractionService interaction, SetupOutput
                 break;
 
             case SetupDependencyStatus.Failed:
-                _interaction.WriteError(result.Message);
+                _interaction.WriteError(message);
                 break;
         }
 
-        if (result.Warning is not null)
+        if (warning is not null)
         {
-            _interaction.WriteWarning(result.Warning);
+            _interaction.WriteWarning(warning);
         }
     }
 
@@ -178,6 +182,7 @@ internal sealed class SetupRenderer(IInteractionService interaction, SetupOutput
 
     public void SetupFailed(string message)
     {
+        message = DiagnosticUrlRedactor.RedactText(message);
         if (_outputMode == SetupOutputMode.Json)
         {
             WriteEvent("setup.failed", new Dictionary<string, object?>
@@ -192,6 +197,7 @@ internal sealed class SetupRenderer(IInteractionService interaction, SetupOutput
 
     public void Warning(string message)
     {
+        message = DiagnosticUrlRedactor.RedactText(message);
         if (_outputMode == SetupOutputMode.Json)
         {
             WriteEvent("setup.warning", new Dictionary<string, object?>

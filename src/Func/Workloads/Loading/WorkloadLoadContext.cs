@@ -74,6 +74,5 @@ internal sealed class WorkloadLoadContext : AssemblyLoadContext
         assemblyName.Name is "Azure.Functions.Cli.Abstractions"
                           or "Microsoft.Extensions.Configuration.Abstractions"
                           or "Microsoft.Extensions.DependencyInjection.Abstractions"
-                          or "Microsoft.Extensions.Primitives"
-                          or "System.CommandLine";
+                          or "Microsoft.Extensions.Primitives";
 }

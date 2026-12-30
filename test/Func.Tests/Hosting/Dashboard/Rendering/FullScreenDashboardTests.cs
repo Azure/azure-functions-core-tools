@@ -517,14 +517,18 @@ public class FullScreenDashboardTests
         interaction.When(value => value.WriteRawLine(Arg.Any<string>())).Do(_ => terminal.Disposed.Should().BeTrue());
         await using CompactRenderer renderer = Renderer(terminal, interaction);
         await renderer.OnStartAsync(new DashboardState(), timeout.Token);
-        await renderer.OnEventAsync(Log("host failed to continue", LogLevel.Error), [], timeout.Token);
+        await renderer.OnEventAsync(
+            Log("host failed to continue at https://user:password@feed.test/index?sig=secret", LogLevel.Error), [], timeout.Token);
         renderer.BeginShutdown(42);
 
         await renderer.OnSummaryAsync(new DashboardState().BuildSummary("source_completed", DateTimeOffset.UtcNow), timeout.Token);
 
         interaction.Received(1).WriteError("The host exited with code 42.");
         interaction.Received(1).WriteLine("  Last logged error:");
-        interaction.Received(1).WriteRawLine(Arg.Is<string>(line => line.Contains("host failed to continue", StringComparison.Ordinal)));
+        interaction.Received(1).WriteRawLine(Arg.Is<string>(line =>
+            line.Contains("host failed to continue at https://feed.test/index", StringComparison.Ordinal)
+            && !line.Contains("password", StringComparison.Ordinal)
+            && !line.Contains("sig=secret", StringComparison.Ordinal)));
     }
 
     [Fact]

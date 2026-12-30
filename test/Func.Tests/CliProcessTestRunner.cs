@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Configuration;
 
 namespace Azure.Functions.Cli.Tests;
 
@@ -61,6 +62,14 @@ internal sealed class CliProcessTestRunner(ITestOutputHelper output)
         ArgumentException.ThrowIfNullOrWhiteSpace(workloadsHome);
         ArgumentException.ThrowIfNullOrWhiteSpace(project);
         ArgumentNullException.ThrowIfNull(args);
+
+        // Keep ordinary CLI invocations offline without replacing advisory-specific test data.
+        var paths = new CliConfigurationPathsOptions(home);
+        if (!File.Exists(paths.VersionCachePath))
+        {
+            Directory.CreateDirectory(paths.Home);
+            await File.WriteAllTextAsync(paths.VersionCachePath, "0.0.0", cancellationToken);
+        }
 
         ProcessStartInfo startInfo = new()
         {

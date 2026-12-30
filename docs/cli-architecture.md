@@ -6,9 +6,16 @@ This document explains the runtime architecture of the Azure Functions Core Tool
 
 ## Startup Flow
 
+Each invocation first builds a host without installed workloads and parses the arguments with that built-in command tree. `CliInvocation` then asks the selected command whether it needs workloads (`FuncCliCommand.GetWorkloadRequirement`). Version and bulk uninstall never do; help and `workload list` do only when workloads are registered. An unmatched token or parse error always activates workloads, because it may name a workload command. When workloads are needed, the built-in host is disposed, a shared workload usage lease is acquired, and an activated host is built and reparsed. Both parses use the same response-file contents. If admission fails, the built-in parse still determines whether the error is reported as JSON. A home that cannot be written and has no lease file proceeds without a lease.
+
 ```
 Program.cs
   ├── Build IInteractionService (Spectre + DefaultTheme)
+  │
+  ├── CliInvocation.CreateAsync
+  │   ├── Build a host without workloads and parse with the built-in tree
+  │   ├── Built-in route: keep this host and parse result
+  │   └── Otherwise: dispose it, take a shared workload usage lease, then:
   │
   ├── HostApplicationBuilder
   │   ├── Register IInteractionService
@@ -18,9 +25,7 @@ Program.cs
   │            calls tag commands with the owning workload; the builder also
   │            registers IProjectStack and any supporting services)
   │
-  ├── host.StartAsync()    ← OTel listeners subscribed before any tracing
-  │
-  ├── Parser.CreateCommand(host.Services)
+  ├── Parser.CreateCommand(host.Services), then Parser.Parse
   │   ├── Build root command
   │   ├── Resolve every FuncCliCommand from DI:
   │   │     ├── Built-in commands (IBuiltInCommand): init, new, start, update, pack, publish, version, help, profile, workload
@@ -30,12 +35,14 @@ Program.cs
   │   │   other; emit a warning to stderr that names the offending workload(s)
   │   └── Replace help rendering with Spectre on all commands
   │
+  ├── host.StartAsync()    ← OTel listeners subscribed before any tracing
+  │
   ├── Wire cancellation (Ctrl+C / SIGTERM via CancellationTokenSource)
   ├── Fire background CLI version check (non-blocking)
   │
   ├── Start root command activity (telemetry wraps the entire invocation)
   │
-  ├── rootCommand.Parse(args).InvokeAsync()
+  ├── Invoke the parse result from the selected host
   │
   ├── Print CLI version upgrade notice (if newer v5 release available)
   │
@@ -106,10 +113,8 @@ Search instead downloads a JSON index produced by scanning NuGet packages and
 indexing individual templates, and maps results to the package ID to install. A required
 name matches template names or short names, ignoring case; additional filters
 are deferred. It does not query NuGet search or use the
-install feed configuration. Until a Functions index is published, search
-defaults to a temporary index checked into this repository
-(`eng/templates/search-index.json`); `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`
-overrides it.
+install feed configuration. Search defaults to the Azure Functions CDN index;
+`FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` overrides it.
 Install delegates package storage and registration to the engine's managed
 provider through a source-aware installer that verifies archive integrity,
 package identity/version, and the `FuncTemplate` package type, without a
@@ -285,7 +290,12 @@ Abstractions (Azure.Functions.Cli.Abstractions)    ← NuGet package
 Workload (e.g. Azure.Functions.Cli.Workloads.Dotnet) ← NuGet package, loaded at runtime
 ```
 
-The CLI never has a compile-time reference to any workload. Workloads will be loaded dynamically via `AssemblyLoadContext`.
+The CLI has no compile-time reference to workloads. It loads each runtime
+workload dynamically in its own `AssemblyLoadContext`. The
+loader and workload packaging targets share Abstractions, DI abstractions,
+configuration abstractions, and `Microsoft.Extensions.Primitives` with the host.
+Keep `System.CommandLine`, `Spectre.Console`, and `Microsoft.TemplateEngine`
+types out of public contracts and host-provided service keys.
 
 ### Extension Points
 
@@ -298,8 +308,17 @@ The abstractions library exposes the surface workload authors program against:
 | `IProjectStack` | Describes the stack and selects an exact project-template identity for init, without generating or configuring project files. |
 | `ProjectInitContext` / `ProjectInitOperation` | Supplies Create or Adopt, resolved language, working directory, and optional project name. Adoption includes missing-language completion and may select no template. |
 | `FuncCommand` | Parser-independent base for workload-contributed top-level commands. Describes `Name`, `Description`, `Options`, `Arguments`, `Subcommands`, and an `ExecuteAsync(FuncCommandInvocationContext, CancellationToken)`. |
-| `FuncCommandOption` / `FuncCommandArgument` | Typed descriptors used by `FuncCommand`. Identity matters — pass the same descriptor instance to `context.GetValue(...)` to read parsed values. |
-| `FuncCommandInvocationContext` | Read parsed option / argument values without depending on `System.CommandLine`. |
+| `FuncCommandOption` / `FuncCommandArgument` | Typed descriptors. Pass the same instance to `GetValue` that the command or contributor declared. |
+| `IFuncCommandOptionValues` | Reads only the options declared by one contributor or command for this invocation. |
+| `FuncCommandInvocationContext` | Implements `IFuncCommandOptionValues` and also reads positional arguments for a `FuncCommand`. |
+| `IStartHostOptionContributor` | Declares `run`/`start` options and translates their values into a `StartHostConfiguration` for its stack. |
+
+`ExternalCommand` and `StartCommand` use the same option adapter. External commands
+reject duplicate tokens. The parser attaches `run` to the root before binding
+stack options so the CLI can reserve inherited option names and aliases.
+It then maps each contributor's descriptors to shared parser symbols.
+Conflicts affect `run` and `start`, not unrelated commands.
+See [reading workload-specific options](building-a-workload.md#reading-workload-specific-options).
 
 `WorkloadInfo` (the render-ready manifest entry consumed by `azfunc workload list`) is a CLI-internal type — workload authors don't see it.
 
@@ -350,12 +369,11 @@ The CLI uses `GracefulException` (defined in `Abstractions`) for all user-facing
 
 ```csharp
 throw new GracefulException(
-    "Failed to create project.",           // Main message (always shown)
-    "Check that dotnet SDK is installed."  // Verbose detail (shown in grey)
-);
+    "Failed to create project.",
+    verboseMessage: "Check that the .NET SDK is installed.");
 ```
 
-- `GracefulException` → exit code 1 (the message, plus verbose detail if present, is printed to stderr)
+- `GracefulException` → exit code 1. The message goes to stderr. With `--verbose`, any additional detail also goes to stderr.
 - Unhandled exceptions → "An unexpected error occurred", exit code 1
 - `Ctrl+C` / `SIGTERM` → exit code 130
 
@@ -385,6 +403,7 @@ The CLI persists configuration, profiles, caches, the version-check stamp, workl
 - The env var is read directly (not via `IConfiguration`) so host config, global config, or project `.func/config.json` can't redirect it.
 - `FUNC_CLI_WORKLOADS_HOME` overrides the workloads root independently of `FUNC_CLI_HOME`.
 - **Build-time**: `-p:FuncHomeBesideBinary=true` changes the default to the `azfunc` executable's own directory (the .NET tool already installs each version into an isolated folder). Nightly builds use this so each installed version keeps isolated workloads and state, and `dotnet tool update` / `uninstall` removes them with the old version.
+- **Host secrets**: `azfunc run` passes a per-app folder for file-based secrets at `host/secrets/<app-key>/`, where `<app-key>` is a SHA-256 hash of the project's full path. The CLI sets `FUNC_CLI_SECRETS_PATH` on the host process last, so project settings and deferred worker variables can't override it, and the host fails to start if it's missing. The host creates the folder only when its configured secrets backend uses local files, including sentinel files; runs with no secrets backend don't create it. On Unix, newly created `host/secrets/` and app folders use mode `0700`; existing folders have non-owner and special permission bits removed without changing their owner permission bits. On Windows they inherit the CLI home's permissions.
 
 On Windows, `azfunc run` launches the host through a directory junction if the
 host executable path is 260 characters or longer. The junction is named
@@ -494,4 +513,4 @@ go to the requested directory, which the template engine creates if missing afte
 
 Creation rejects `--force` and does not offer a JSON format. Use `azfunc new list` to browse templates. A failed or
 unsupported post action exits 1; a declined script does not fail the command. The hidden `azfunc init` command only
-reports migration guidance, and `func templates` has been removed.
+reports migration guidance, and `azfunc templates` has been removed.

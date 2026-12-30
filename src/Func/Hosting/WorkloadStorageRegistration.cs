@@ -31,7 +31,9 @@ internal static class WorkloadStorageRegistration
         services.AddSingleton<WorkloadPathsOptions>(_ => new WorkloadPathsOptions());
         services.AddSingleton<IWorkloadPaths>(sp => sp.GetRequiredService<WorkloadPathsOptions>());
         services.AddSingleton<IWorkloadRegistryLock, FileWorkloadRegistryLock>();
+        services.AddSingleton<WorkloadUsageLock>();
         services.AddSingleton<IWorkloadStore, WorkloadStore>();
+        services.AddSingleton<WorkloadAssemblyCompatibilityChecker>();
         services.AddSingleton<IWorkloadLoader, WorkloadLoader>();
         services.AddSingleton<IWorkloadMetadataReader, WorkloadMetadataReader>();
         services.AddSingleton<IWorkloadRuntimeIdentifierProvider, WorkloadRuntimeIdentifierProvider>();

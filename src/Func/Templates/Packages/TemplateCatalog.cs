@@ -6,7 +6,7 @@ using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
 using NuGet.Protocol.Core.Types;
 using NuGet.Versioning;
-using static Azure.Functions.Cli.Templates.Packages.UrlRedaction;
+using Azure.Functions.Cli.Console;
 using PackageSource = NuGet.Configuration.PackageSource;
 
 namespace Azure.Functions.Cli.Templates.Packages;
@@ -104,7 +104,7 @@ internal class TemplateCatalog(
         {
             throw new TemplatePackageException(
                 $"Template package '{packageId}' {version} was not found on the {DescribeSource(feed.Source)}. Check --source and --version.",
-                RedactException(ex));
+                DiagnosticUrlRedactor.RedactException(ex));
         }
     }
 
@@ -126,7 +126,7 @@ internal class TemplateCatalog(
         }
         catch (ArgumentException ex)
         {
-            throw new ArgumentException(RedactUrls(ex.Message), ex.ParamName);
+            throw new ArgumentException(DiagnosticUrlRedactor.RedactText(ex.Message), ex.ParamName);
         }
     }
 
@@ -149,24 +149,24 @@ internal class TemplateCatalog(
         catch (FatalProtocolException ex)
         {
             throw new TemplatePackageException(
-                $"Cannot read the {sourceLabel}. Check --source, connectivity, and source credentials.", RedactException(ex));
+                $"Cannot read the {sourceLabel}. Check --source, connectivity, and source credentials.", DiagnosticUrlRedactor.RedactException(ex));
         }
         catch (InvalidDataException ex)
         {
-            throw new TemplatePackageException($"The {sourceLabel} returned an invalid response. Check --source.", RedactException(ex));
+            throw new TemplatePackageException($"The {sourceLabel} returned an invalid response. Check --source.", DiagnosticUrlRedactor.RedactException(ex));
         }
         catch (Newtonsoft.Json.JsonException ex)
         {
-            throw new TemplatePackageException($"The {sourceLabel} returned malformed JSON. Check --source.", RedactException(ex));
+            throw new TemplatePackageException($"The {sourceLabel} returned malformed JSON. Check --source.", DiagnosticUrlRedactor.RedactException(ex));
         }
         catch (HttpRequestException ex)
         {
-            throw new TemplatePackageException($"Cannot reach the {sourceLabel}. Check --source and connectivity.", RedactException(ex));
+            throw new TemplatePackageException($"Cannot reach the {sourceLabel}. Check --source and connectivity.", DiagnosticUrlRedactor.RedactException(ex));
         }
         catch (NuGetResourceUnavailableException ex)
         {
             throw new TemplatePackageException(
-                $"The {sourceLabel} does not provide the required V3 service. Check --source.", RedactException(ex));
+                $"The {sourceLabel} does not provide the required V3 service. Check --source.", DiagnosticUrlRedactor.RedactException(ex));
         }
     }
 
@@ -174,5 +174,5 @@ internal class TemplateCatalog(
     private static string DescribeSource(string source)
         => string.Equals(source, Constants.DefaultNuGetSource.Url, StringComparison.OrdinalIgnoreCase)
             ? "default template source"
-            : $"template source '{RedactUrls(source)}'";
+            : $"template source '{DiagnosticUrlRedactor.RedactText(source)}'";
 }

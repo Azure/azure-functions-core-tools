@@ -12,6 +12,8 @@ using Azure.Functions.Cli.Workloads.Invocation;
 using Azure.Functions.Cli.Workloads.Loading;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using NuGet.Packaging;
+using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Hosting;
 
@@ -90,11 +92,58 @@ internal static class WorkloadRegistration
         var store = new WorkloadStore(paths);
         var runtimeIdentifierProvider = new WorkloadRuntimeIdentifierProvider();
         var loader = new WorkloadLoader(runtimeIdentifierProvider);
-        var replacer = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths, StartupRecoveryWait, TimeSpan.FromMilliseconds(100)));
+        var registryLock = new FileWorkloadRegistryLock(paths, StartupRecoveryWait, TimeSpan.FromMilliseconds(100));
+        var replacer = new WorkloadDirectoryReplacer(paths, registryLock);
 
         await replacer.RecoverInterruptedAsync(cancellationToken);
 
         IReadOnlyList<WorkloadEntry> allEntries = await store.GetWorkloadsAsync(cancellationToken);
+        if (allEntries.Any(entry => HasLivePurgeRecord(replacer, entry)))
+        {
+            HashSet<string> unrecovered = [with(StringComparer.Ordinal)];
+            try
+            {
+                allEntries = await registryLock.RunAsync(async () =>
+                {
+                    IReadOnlyList<WorkloadEntry> registered = await store.GetWorkloadsAsync(cancellationToken);
+                    foreach (WorkloadEntry entry in registered)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (!HasLivePurgeRecord(replacer, entry))
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            if (replacer.GetLivePurgeRetirement(entry.PackageRoot) is { } retired)
+                            {
+                                replacer.RestoreLivePurgeRetirement(entry.PackageRoot, retired);
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            // The retry markers stay, so a later run or purge can finish what this one couldn't.
+                            unrecovered.Add(entry.PackageRoot);
+                            WarnUnrecovered(interaction, entry, ex.Message);
+                        }
+                    }
+
+                    return registered;
+                }, cancellationToken);
+            }
+            catch (WorkloadBusyException)
+            {
+                foreach (WorkloadEntry entry in allEntries.Where(entry => HasLivePurgeRecord(replacer, entry)))
+                {
+                    unrecovered.Add(entry.PackageRoot);
+                    WarnUnrecovered(interaction, entry, "Another Azure Functions CLI process is changing workloads.");
+                }
+            }
+
+            allEntries = [.. allEntries.Where(entry => !unrecovered.Contains(entry.PackageRoot))];
+        }
+
         IReadOnlyList<WorkloadEntry> compatibleEntries = SelectRuntimeCompatibleEntries(
             allEntries,
             runtimeIdentifierProvider.Current,
@@ -159,6 +208,17 @@ internal static class WorkloadRegistration
             [.. services.Where(IsProjectStack).Select(stackOwners.GetValueOrDefault)]));
         return runtimeWorkloads.Count;
     }
+
+    private static bool HasLivePurgeRecord(WorkloadDirectoryReplacer replacer, WorkloadEntry entry)
+        => !string.IsNullOrEmpty(entry.PackageId)
+            && PackageIdValidator.IsValidPackageId(entry.PackageId)
+            && NuGetVersion.TryParse(entry.PackageVersion, out _)
+            && replacer.HasLivePurgeRecord(entry.PackageRoot);
+
+    private static void WarnUnrecovered(IInteractionService interaction, WorkloadEntry entry, string reason)
+        => interaction.WriteWarning(
+            $"Workload '{entry.PackageId}@{entry.PackageVersion}' was not loaded because an interrupted uninstall could not be undone: "
+            + $"{reason} Close any process that may be using its files, then retry.");
 
     /// <summary>
     /// Loads one workload, retrying once after another process finishes replacing its directory.

@@ -277,7 +277,7 @@ internal sealed class WorkloadUpdateCommand : FuncCliCommand
                 // the message and keep going; the final exit code reflects
                 // whether any failed.
                 anyFailed = true;
-                _interaction.WriteError($"Update failed for '{target.PackageId}': {ex.Message}");
+                _interaction.WriteError($"Update failed for '{target.PackageId}': {DiagnosticUrlRedactor.RedactText(ex.Message)}");
             }
         }
 

@@ -275,8 +275,13 @@ function Get-VersionManifest {
 }
 
 # Compares two SemVer strings by precedence (SemVer 2.0 §11). Returns -1, 0, or 1.
+# A null or empty version sorts below any version.
 function Compare-SemVer {
     param([string] $Left, [string] $Right)
+
+    $hasLeft = -not [string]::IsNullOrEmpty($Left)
+    $hasRight = -not [string]::IsNullOrEmpty($Right)
+    if (-not $hasLeft -or -not $hasRight) { return [int]$hasLeft - [int]$hasRight }
 
     function Split-SemVer([string] $v) {
         $v = ($v -replace '^[vV]', '') -replace '\+.*$', ''
@@ -321,7 +326,7 @@ function Compare-SemVer {
 
 # --- Platform detection ---
 
-if ($IsWindows -or $env:OS -eq 'Windows_NT') {
+if ($env:OS -eq 'Windows_NT' -or $IsWindows) {
     $os = 'win'
 } elseif ($IsMacOS) {
     $os = 'osx'

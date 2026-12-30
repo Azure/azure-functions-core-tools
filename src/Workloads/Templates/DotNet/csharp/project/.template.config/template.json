@@ -15,6 +15,12 @@
   "sourceName": "FunctionsProject",
   "preferNameDirectory": true,
   "symbols": {
+    "ProjectNamespace": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "safe_namespace",
+      "replaces": "TemplateNamespace"
+    },
     "Framework": {
       "type": "parameter",
       "datatype": "choice",

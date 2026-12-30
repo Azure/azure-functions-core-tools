@@ -355,6 +355,51 @@ public sealed class SetupAutomationContractTests
         stderr.ToString().Should().BeEmpty();
     }
 
+    [Fact]
+    public void Renderer_JsonFailure_RedactsSensitiveUrlParts()
+    {
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+        SpectreInteractionService interaction = new(new DefaultTheme(), CreateConsole(stdout), CreateConsole(stderr));
+        SetupRenderer renderer = new(interaction, SetupOutputMode.Json);
+
+        renderer.SetupFailed("Failed at https://user:secret@feed.test/index?token=private#fragment");
+
+        using var document = JsonDocument.Parse(stdout.ToString());
+        document.RootElement.GetProperty("message").GetString()
+            .Should().Be("Failed at https://feed.test/index");
+        stdout.ToString().Should().NotContain("secret").And.NotContain("private");
+        stderr.ToString().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Renderer_SatisfiedFallback_RedactsCatalogFailure(bool json)
+    {
+        TestInteractionService interaction = new();
+        SetupRenderer renderer = new(interaction, json ? SetupOutputMode.Json : SetupOutputMode.Plain);
+        var dependency = SetupDependency.Host(null);
+        var result = SetupDependencyResult.SatisfiedFallback(
+            dependency, dependency.PackageId, "1.0.0",
+            "Using the installed version because catalog resolution failed at https://feed.test/index?token=private.");
+
+        renderer.DependencyResult(SetupProfileScope.Unconstrained, dependency, result);
+
+        const string expectedMessage = "Using the installed version because catalog resolution failed at https://feed.test/index.";
+        if (json)
+        {
+            JsonElement item = ReadEvents(interaction.Lines).Should().ContainSingle().Subject;
+            EventType(item).Should().Be("dependency.result");
+            item.GetProperty("status").GetString().Should().Be("satisfied-fallback");
+            item.GetProperty("message").GetString().Should().Be(expectedMessage);
+        }
+        else
+        {
+            interaction.Lines.Should().Equal($"WARNING: {expectedMessage}");
+        }
+    }
+
     private static IAnsiConsole CreateConsole(StringWriter writer)
     {
         IAnsiConsole console = AnsiConsole.Create(new AnsiConsoleSettings

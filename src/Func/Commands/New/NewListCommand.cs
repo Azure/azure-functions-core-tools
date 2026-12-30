@@ -126,7 +126,7 @@ internal sealed class NewListCommand : FuncCliCommand
     /// A group is named after its highest-precedence template, with ties resolved by listing order, and rows sort by
     /// that name. Templates without a group identity are never merged.
     /// </remarks>
-    private static IEnumerable<string[]> GroupRows(IEnumerable<FuncTemplateInfo> templates)
+    internal static IEnumerable<string[]> GroupRows(IEnumerable<FuncTemplateInfo> templates)
     {
         List<List<FuncTemplateInfo>> groups = [];
         Dictionary<(string Group, string Type), List<FuncTemplateInfo>> byGroupAndType = [];

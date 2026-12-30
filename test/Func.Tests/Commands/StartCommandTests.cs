@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Commands.Start;
 using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
+using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
 using Azure.Functions.Cli.Common;
@@ -57,13 +58,7 @@ public class StartCommandTests : IDisposable
     [Fact]
     public void StartCommand_RegistersContributedStackOptions()
     {
-        var cmd = new StartCommand(
-            _interaction, _palette, _cliVersionProvider,
-            _initializationRunner,
-            Substitute.For<IOptionsMonitor<HostStartupOptions>>(),
-            _shortcutLabels,
-            _platform,
-            startOptionContributors: [new FakeStartHostOptionContributor()]);
+        var cmd = CreateRootWithContributors(new FakeStartHostOptionContributor()).Subcommands.OfType<StartCommand>().Single();
 
         cmd.Options.Select(o => o.Name).Should().Contain("--fake-stack-option");
         cmd.GetOptionHelpStack(cmd.Options.Single(o => o.Name == "--fake-stack-option"))!.DisplayName
@@ -73,12 +68,10 @@ public class StartCommandTests : IDisposable
     [Fact]
     public void StartCommand_RejectsMultipleOptionContributorsForSameStack()
     {
-        Action act = () => _ = new StartCommand(
-            _interaction, _palette, _cliVersionProvider, _initializationRunner,
-            Substitute.For<IOptionsMonitor<HostStartupOptions>>(), _shortcutLabels, _platform,
-            startOptionContributors: [new FakeStartHostOptionContributor(), new FakeStartHostOptionContributor(id: "FAKE")]);
+        var root = CreateRootWithContributors(new FakeStartHostOptionContributor(), new FakeStartHostOptionContributor(id: "FAKE"));
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("*contributors*FAKE*");
+        root.Parse("run").Errors.Should().ContainSingle().Which.Message.Should().Contain("contributors").And.Contain("fake");
+        root.Parse("version").Errors.Should().BeEmpty();
     }
 
     [Fact]
@@ -86,71 +79,395 @@ public class StartCommandTests : IDisposable
     {
         var contributor = new FakeStartHostOptionContributor("Friendly stack");
 
-        var cmd = new StartCommand(
-            _interaction, _palette, _cliVersionProvider,
-            _initializationRunner,
-            Substitute.For<IOptionsMonitor<HostStartupOptions>>(),
-            _shortcutLabels,
-            _platform,
-            startOptionContributors: [contributor]);
+        var cmd = CreateRootWithContributors(contributor).Subcommands.OfType<StartCommand>().Single();
 
-        cmd.GetOptionHelpStack(contributor.Option)!.DisplayName.Should().Be("Friendly stack");
+        Option symbol = cmd.Options.Single(option => option.Name == contributor.Option.Name);
+        cmd.GetOptionHelpStack(symbol)!.DisplayName.Should().Be("Friendly stack");
+    }
+
+    [Theory]
+    [InlineData("type")]
+    [InlineData("default")]
+    [InlineData("alias")]
+    [InlineData("shadow")]
+    public void StartCommand_RejectsConflictsWithoutChangingBuiltIns(string conflict)
+    {
+        FuncCommandOption descriptor = conflict switch
+        {
+            "type" => new FuncCommandOption<int>("--port", null, "Port"),
+            "default" => new FuncCommandOption<int?>("--port", null, "Port", 8080),
+            "alias" => new FuncCommandOption<int?>("--port", "-x", "Port"),
+            "shadow" => new FuncCommandOption<int?>("--other", "-p", "Other"),
+            _ => throw new ArgumentOutOfRangeException(nameof(conflict))
+        };
+        var root = CreateRootWithContributors(Contributor("bad-stack", descriptor));
+
+        var result = root.Parse("run");
+
+        result.Errors.Should().ContainSingle().Which.Message.Should().Contain("bad-stack").And.Contain("--port");
+        var command = root.Subcommands.OfType<StartCommand>().Single();
+        command.Options.Where(o => o.Name == "--port").Should().ContainSingle().Which.Should().BeSameAs(command.PortOption);
+        command.PortOption.Aliases.Should().Equal("-p");
+    }
+
+    [Theory]
+    [InlineData("--help", null)]
+    [InlineData("-h", null)]
+    [InlineData("--home", "-h")]
+    [InlineData("--query", "/?")]
+    public async Task StartCommand_RejectsInheritedHelpTokensWithoutDisablingHelp(string name, string? alias)
+    {
+        var bad = Contributor("bad-stack", new FuncCommandOption<bool>(name, alias, "Conflicting option"),
+            new FuncCommandOption<bool>("--bad-only", null, "Other"));
+        var good = Contributor("good-stack", new FuncCommandOption<bool>("--valid", null, "Valid"));
+        var root = CreateRootWithContributors(bad, good);
+        string token = alias ?? name;
+
+        root.Parse("run").Errors.Should().ContainSingle().Which.Message.Should().Contain("bad-stack").And.Contain(token);
+        root.Parse("version").Errors.Should().BeEmpty();
+
+        int exitCode = await root.Parse(["start", token]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        _interaction.AllOutput.Should().Contain("--port").And.Contain("--valid").And.NotContain("--bad-only").And.NotContain("Conflicting option");
+    }
+
+    [Theory]
+    [InlineData("--verbose", null)]
+    [InlineData("--trace", "--verbose")]
+    public void StartCommand_RejectsGlobalVerboseAsANameOrAlias(string name, string? alias)
+    {
+        var root = CreateRootWithContributors(Contributor("bad-stack", new FuncCommandOption<bool>(name, alias, "Verbose")));
+
+        foreach (string arguments in new[] { "run --verbose", "--verbose start" })
+        {
+            var result = root.Parse(arguments);
+
+            result.Errors.Should().ContainSingle().Which.Message.Should().Contain("bad-stack").And.Contain("--verbose");
+            result.GetValue(root.VerboseOption).Should().BeTrue();
+        }
     }
 
     [Fact]
-    public void StartOptionRegistry_ThrowsWhenContributorCollidesWithBuiltInOption()
+    public void StartCommand_RebuildingTheTreeDoesNotCarryOverRejectedContributors()
     {
-        var command = new RootCommand();
-        var builtIn = new Option<int>("--port");
-        command.Options.Add(builtIn);
+        var contributor = Contributor("stack", new FuncCommandOption<bool>("--verbose", null, "Verbose"));
+        using var services = (ServiceProvider)TestParser.BuildServiceProviderWith(_interaction, services => services.AddSingleton(contributor));
+        var first = Parser.CreateCommand(services);
 
-        var registry = new StartOptionRegistry(command);
-        registry.SetActiveStack("bad-workload");
+        contributor.Options.Returns([new FuncCommandOption<bool>("--trace", null, "Trace")]);
+        var second = Parser.CreateCommand(services);
 
-        // Same name but different type triggers a collision error.
-        Action act = () => registry.GetOrAdd(new Option<string>("--port"));
+        first.Parse("run").Errors.Should().ContainSingle().Which.Message.Should().Contain("--verbose");
+        second.Parse("run --trace").Errors.Should().BeEmpty();
+    }
 
-        act.Should().Throw<InvalidOperationException>()
-            .And.Message.Should().Contain("bad-workload");
+    [Theory]
+    [InlineData("run", null, null)]
+    [InlineData("start", "-p", 7081)]
+    public async Task StartCommand_BuiltInReuseReadsParserValueNotSettings(string command, string? alias, int? port)
+    {
+        var descriptor = new FuncCommandOption<int?>("--port", alias, "Workload port");
+        var contributor = Contributor("stack", descriptor);
+        int? observed = -1;
+        contributor.Configure(Arg.Any<IFuncCommandOptionValues>()).Returns(call =>
+        {
+            observed = call.Arg<IFuncCommandOptionValues>().GetValue(descriptor);
+            return StartHostConfiguration.Empty;
+        });
+        var root = CreateRootWithContributors(contributor);
+
+        await InvokeStartAsync(root, command, port.HasValue ? ["-p", "7081"] : []);
+
+        observed.Should().Be(port);
+        await _initializationRunner.Received(1).RunAsync(
+            Arg.Is<StartInitializationContext>(context => context.Options.Port == (port ?? 9091)),
+            Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public void StartOptionRegistry_ReturnsBuiltInWhenContributorRegistersMatchingType()
+    public async Task StartCommand_ContributorDistinguishesOmittedFunctionsFromAnEmptyList()
     {
-        var command = new RootCommand();
-        var builtIn = new Option<int>("--port");
-        command.Options.Add(builtIn);
+        var functions = new FuncCommandOption<string[]?>("--functions", null, "Functions");
+        var contributor = Contributor("stack", functions);
+        List<string[]?> observed = [];
+        contributor.Configure(Arg.Any<IFuncCommandOptionValues>()).Returns(call =>
+        {
+            observed.Add(call.Arg<IFuncCommandOptionValues>().GetValue(functions));
+            return StartHostConfiguration.Empty;
+        });
+        var root = CreateRootWithContributors(contributor);
 
-        var registry = new StartOptionRegistry(command);
-        registry.SetActiveStack("workload");
+        await InvokeStartAsync(root, "run", []);
+        await InvokeStartAsync(root, "run", ["--functions"]);
+        await InvokeStartAsync(root, "start", ["--functions", "Foo"]);
 
-        // Same name and same type de-dupes to the existing built-in instance.
-        Option<int> result = registry.GetOrAdd(new Option<int>("--port"));
+        observed.Should().SatisfyRespectively(
+            omitted => omitted.Should().BeNull(),
+            empty => empty.Should().BeEmpty(),
+            supplied => supplied.Should().Equal("Foo"));
+    }
 
-        result.Should().BeSameAs(builtIn);
+    [Fact]
+    public async Task StartCommand_SharedDescriptorsReadTheSameValueAcrossIndependentCommandTrees()
+    {
+        var first = new FuncCommandOption<int?>("--limit", "-l", "First");
+        var second = new FuncCommandOption<int?>("--limit", "-l", "Second");
+        var a = Contributor("alpha", first, first);
+        var b = Contributor("beta", second);
+        List<int?> observed = [];
+        a.Configure(Arg.Any<IFuncCommandOptionValues>()).Returns(call =>
+        {
+            observed.Add(call.Arg<IFuncCommandOptionValues>().GetValue(first));
+            return StartHostConfiguration.Empty;
+        });
+        b.Configure(Arg.Any<IFuncCommandOptionValues>()).Returns(call =>
+        {
+            observed.Add(call.Arg<IFuncCommandOptionValues>().GetValue(second));
+            return StartHostConfiguration.Empty;
+        });
+        var root = CreateRootWithContributors(a, b);
+        var reversed = CreateRootWithContributors(b, a);
+
+        await InvokeStartAsync(root, "run", []);
+        await InvokeStartAsync(reversed, "start", ["-l", "0"]);
+
+        observed.Should().Equal(null, null, 0, 0);
+    }
+
+    [Theory]
+    [InlineData("run", null)]
+    [InlineData("start", 12)]
+    public void StartCommand_RejectsExplicitDefaultsEvenForUnsharedOptions(string command, int? defaultValue)
+    {
+        var option = new FuncCommandOption<int?>("--limit", "-l", "Limit", defaultValue);
+        var root = CreateRootWithContributors(Contributor("alpha", option));
+
+        var result = root.Parse(command);
+
+        result.Errors.Should().ContainSingle().Which.Message.Should().Contain("alpha").And.Contain("--limit").And.Contain("default").And.Contain("Configure");
+        root.Parse("version").Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void StartCommand_RejectsMatchingDefaultsWithoutHidingAValidDeclaration()
+    {
+        var a = Contributor("alpha", new FuncCommandOption<int>("--limit", "-l", "First", 0));
+        var b = Contributor("beta", new FuncCommandOption<int>("--limit", "-l", "Second", 0));
+        var valid = Contributor("gamma", new FuncCommandOption<int>("--limit", "-l", "Accepted"));
+
+        foreach (var root in new[] { CreateRootWithContributors(a, b, valid), CreateRootWithContributors(valid, b, a) })
+        {
+            var result = root.Parse("run");
+
+            result.Errors.Should().HaveCount(2).And.OnlyContain(error => error.Message.Contains("--limit") && error.Message.Contains("default"));
+            var command = root.Subcommands.OfType<StartCommand>().Single();
+            command.Options.Single(option => option.Name == "--limit").Description.Should().Be("Accepted");
+        }
+    }
+
+    [Theory]
+    [InlineData("value types")]
+    [InlineData("aliases")]
+    [InlineData("option names")]
+    public async Task StartCommand_ConflictingDeclarationsRejectBothContributorsButNotOtherCommands(string difference)
+    {
+        var first = new FuncCommandOption<int>("--limit", "-l", "Limit");
+        FuncCommandOption second = difference switch
+        {
+            "value types" => new FuncCommandOption<string>("--limit", "-l", "Limit"),
+            "aliases" => new FuncCommandOption<int>("--limit", null, "Limit"),
+            "option names" => new FuncCommandOption<int>("--other", "-l", "Other"),
+            _ => throw new ArgumentOutOfRangeException(nameof(difference))
+        };
+        var a = Contributor("alpha", new FuncCommandOption<bool>("--a-only", "-a", "A"), first);
+        var b = Contributor("beta", second, new FuncCommandOption<bool>("--b-only", "-b", "B"));
+        var c = Contributor("gamma", new FuncCommandOption<bool>("--unrelated", null, "Unrelated"));
+
+        foreach (var root in new[] { CreateRootWithContributors(a, b, c), CreateRootWithContributors(c, b, a) })
+        {
+            var result = root.Parse("run");
+
+            result.Errors.Should().ContainSingle().Which.Message.Should().Contain("alpha").And.Contain("beta").And.Contain(difference);
+            var command = root.Subcommands.OfType<StartCommand>().Single();
+            command.Options.Select(o => o.Name).Should().Contain("--unrelated").And.NotContain(["--limit", "--other", "--a-only", "--b-only"]);
+            command.Options.SelectMany(option => option.Aliases).Should().NotContain(["-a", "-b", "-l"]);
+            root.Parse("start --a-only").Errors.Should().Contain(error => error.Message.Contains("alpha") && error.Message.Contains("beta"));
+            (await root.Parse("run --help").InvokeAsync(cancellationToken: TestContext.Current.CancellationToken)).Should().Be(0);
+            _interaction.AllOutput.Should().Contain("--unrelated").And.NotContain("--a-only").And.NotContain("--b-only");
+            (await root.Parse("version").InvokeAsync(cancellationToken: TestContext.Current.CancellationToken)).Should().Be(0);
+        }
+    }
+
+    [Fact]
+    public void StartCommand_AliasCannotClaimAnotherPrimaryNameInEitherOrder()
+    {
+        var a = Contributor("alpha", new FuncCommandOption<bool>("--trace", "--log", "Trace"));
+        var b = Contributor("beta", new FuncCommandOption<bool>("--log", null, "Log"));
+
+        foreach (var root in new[] { CreateRootWithContributors(a, b), CreateRootWithContributors(b, a) })
+        {
+            root.Parse("start").Errors.Should().ContainSingle().Which.Message.Should().Contain("--log").And.Contain("alpha").And.Contain("beta");
+        }
+    }
+
+    [Fact]
+    public void StartCommand_RejectedContributorDoesNotSupplyHelpForAnOtherwiseValidOption()
+    {
+        var bad = Contributor("bad", new FuncCommandOption<bool>("--trace", null, "Rejected help"), new FuncCommandOption<string>("--port", null, "Wrong type"));
+        var good = Contributor("good", new FuncCommandOption<bool>("--trace", null, "Accepted help"));
+
+        var command = CreateRootWithContributors(bad, good).Subcommands.OfType<StartCommand>().Single();
+
+        var trace = command.Options.Single(option => option.Name == "--trace");
+        trace.Description.Should().Be("Accepted help");
+        command.GetOptionHelpStack(trace).Should().BeSameAs(good.Stack.Descriptor);
+    }
+
+    [Theory]
+    [InlineData("null-list")]
+    [InlineData("null-option")]
+    [InlineData("invalid-name")]
+    [InlineData("throwing-getter")]
+    public void StartCommand_InvalidDeclarationIsLocalToRun(string failure)
+    {
+        var bad = Contributor("bad-stack");
+        bad.Options.Returns(_ => failure switch
+        {
+            "null-list" => null!,
+            "null-option" => [null!],
+            "invalid-name" => [new FuncCommandOption<bool>("--bad name", null, "Invalid")],
+            "throwing-getter" => throw new InvalidOperationException("Cannot declare options."),
+            _ => throw new ArgumentOutOfRangeException(nameof(failure))
+        });
+
+        var root = CreateRootWithContributors(bad);
+
+        root.Parse("run").Errors.Should().ContainSingle().Which.Message.Should().Contain("bad-stack");
+        root.Parse("version").Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task StartCommand_RejectsAnotherContributorsDescriptorEvenWhenNameAndTypeMatch()
+    {
+        var first = new FuncCommandOption<bool>("--shared", null, "Shared");
+        var second = new FuncCommandOption<bool>("--shared", null, "Shared");
+        var a = Contributor("alpha", first);
+        var b = Contributor("beta", second);
+        a.Configure(Arg.Any<IFuncCommandOptionValues>()).Returns(call =>
+        {
+            call.Arg<IFuncCommandOptionValues>().GetValue(second);
+            return StartHostConfiguration.Empty;
+        });
+        var root = CreateRootWithContributors(a, b);
+
+        var act = () => InvokeStartAsync(root, "run", ["--shared", "--verbose"]);
+
+        var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
+        error.Message.Should().Contain("alpha").And.Contain("--shared").And.Contain("same");
+        var cause = error.InnerException.Should().BeOfType<ArgumentException>().Which;
+        error.VerboseMessage.Should().Be(cause.ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartCommand_FormatsContributorFailureOnlyWhenVerbose(bool verbose)
+    {
+        var failure = new RecordingContributorException();
+        var contributor = Contributor("alpha");
+        contributor.Configure(Arg.Any<IFuncCommandOptionValues>()).Returns(_ => throw failure);
+        var root = CreateRootWithContributors(contributor);
+
+        var act = () => InvokeStartAsync(root, "start", verbose ? ["--verbose"] : []);
+
+        var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
+        failure.WasFormatted.Should().Be(verbose);
+        error.VerboseMessage.Should().Be(verbose ? failure.ToString() : null);
+        error.Message.Should().Contain("alpha").And.NotContain("private detail");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Workload guidance")]
+    public async Task StartCommand_PreservesContributorGracefulExceptionDetails(string? verboseMessage)
+    {
+        var failure = new GracefulException("Invalid options", isUserError: true, verboseMessage: verboseMessage);
+        var contributor = Contributor("alpha");
+        contributor.Configure(Arg.Any<IFuncCommandOptionValues>()).Returns(_ => throw failure);
+        var root = CreateRootWithContributors(contributor);
+
+        var act = () => InvokeStartAsync(root, "run", ["--verbose"]);
+
+        var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
+        error.InnerException.Should().BeSameAs(failure);
+        error.IsUserError.Should().BeTrue();
+        error.VerboseMessage.Should().Be(verboseMessage);
+    }
+
+    private sealed class RecordingContributorException() : InvalidOperationException("Configuration failed", new Exception("private detail"))
+    {
+        public bool WasFormatted { get; private set; }
+
+        public override string ToString()
+        {
+            WasFormatted = true;
+            return base.ToString();
+        }
+    }
+
+    private static IStartHostOptionContributor Contributor(string id, params FuncCommandOption[] options)
+    {
+        var contributor = Substitute.For<IStartHostOptionContributor>();
+        contributor.Stack.Returns(new TestProjectStack(id, id));
+        contributor.Options.Returns(options);
+        return contributor;
+    }
+
+    private FuncRootCommand CreateRootWithContributors(params IStartHostOptionContributor[] contributors)
+    {
+        var services = TestParser.BuildServiceProviderWith(_interaction, services =>
+        {
+            services.AddSingleton(_cliVersionProvider);
+            services.AddSingleton(_initializationRunner);
+            services.ConfigureAll<HostStartupOptions>(options => options.Port = 9091);
+            foreach (var contributor in contributors)
+            {
+                services.AddSingleton(contributor);
+            }
+        });
+        return Parser.CreateCommand(services);
+    }
+
+    private async Task InvokeStartAsync(FuncRootCommand root, string command, string[] args)
+    {
+        var source = new InMemoryHostEventStream();
+        source.Complete();
+        _initializationRunner.RunAsync(Arg.Any<StartInitializationContext>(), Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>())
+            .Returns(CreateInitializationResult(source));
+        var parsed = root.Parse([command, _tempDir, "--format=plain", .. args]);
+        parsed.Errors.Should().BeEmpty();
+
+        int exitCode = await parsed.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, TestContext.Current.CancellationToken);
+        exitCode.Should().Be(0);
     }
 
     private sealed class FakeStartHostOptionContributor(string displayName = "fake", string id = "fake") : IStartHostOptionContributor
     {
         public IProjectStack Stack { get; } = new TestProjectStack(id, displayName);
 
-        public Option<bool> Option { get; } = new("--fake-stack-option");
+        public FuncCommandOption<bool> Option { get; } = new("--fake-stack-option", null, "Enable preparation");
 
-        public Option<string?> ValueOption { get; } = new("--fake-preparation-value");
+        private FuncCommandOption<string?> ValueOption { get; } = new("--fake-preparation-value", null, "Preparation value");
 
-        public IReadOnlyList<Option> GetStartOptions(StartOptionRegistry registry)
-        {
-            registry.GetOrAdd(Option);
-            registry.GetOrAdd(ValueOption);
-            return [Option, ValueOption];
-        }
+        public IReadOnlyList<FuncCommandOption> Options => [Option, ValueOption];
 
-        public StartHostConfiguration Configure(ParseResult parseResult)
+        public StartHostConfiguration Configure(IFuncCommandOptionValues options)
         {
             var items = new FunctionsProjectItems();
-            items.Add<IFakePreparationOptions>(new FakePreparationOptions(parseResult.GetValue(Option)));
+            items.Add<IFakePreparationOptions>(new FakePreparationOptions(options.GetValue(Option)));
 
-            string? value = parseResult.GetValue(ValueOption);
+            string? value = options.GetValue(ValueOption);
             if (value is not null)
             {
                 items.Add("fake-preparation-value", value);
@@ -172,23 +489,11 @@ public class StartCommandTests : IDisposable
     [InlineData("run")]
     public async Task StartCommand_ParsesWorkloadPreparationOptions(string command)
     {
-        var source = new InMemoryHostEventStream();
-        source.Complete();
-        _initializationRunner.RunAsync(Arg.Any<StartInitializationContext>(), Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>())
-            .Returns(CreateInitializationResult(source));
         var contributor = new FakeStartHostOptionContributor();
-        IServiceProvider services = TestParser.BuildServiceProviderWith(_interaction, services =>
-        {
-            services.AddSingleton(_cliVersionProvider);
-            services.AddSingleton(_initializationRunner);
-            services.AddSingleton<IStartHostOptionContributor>(contributor);
-        });
-        var root = Parser.CreateCommand(services);
+        var root = CreateRootWithContributors(contributor);
 
-        int exitCode = await root.Parse($"{command} \"{_tempDir}\" --format=plain --fake-stack-option --fake-preparation-value private-option-value --offline --no-build")
-            .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, TestContext.Current.CancellationToken);
+        await InvokeStartAsync(root, command, ["--fake-stack-option", "--fake-preparation-value", "private-option-value", "--offline", "--no-build"]);
 
-        exitCode.Should().Be(0);
         await _initializationRunner.Received(1).RunAsync(
             Arg.Is<StartInitializationContext>(context =>
                 context.Options.Offline && context.Options.NoBuild
@@ -206,7 +511,7 @@ public class StartCommandTests : IDisposable
         ILocalSettingsProvider localSettings = Substitute.For<ILocalSettingsProvider>();
         localSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
         IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
-        var step = new PrepareProjectHostRunInitializationStep(localSettings, environment, _interaction);
+        var step = new PrepareProjectHostRunInitializationStep(localSettings, environment, _interaction, Substitute.For<IHostSecretsDirectory>());
         var state = new StartInitializationState { Project = project, Worker = worker };
         var stepContext = new StartInitializationStepContext(initialization, state, step, Substitute.For<IStartInitializationRenderer>(), TimeProvider.System);
 
@@ -475,8 +780,11 @@ public class StartCommandTests : IDisposable
         _interaction.Lines.Should().NotContain(line => line.Contains("azfunc start", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task StartCommand_WhenHostReportsFailure_ThrowsGracefulExceptionWithCause()
+    [Theory]
+    [InlineData("node", "node", true)]
+    [InlineData("https://feed.test/runtime?sig=runtime-secret", "https://feed.test/runtime", false)]
+    public async Task StartCommand_WhenHostReportsFailure_RedactsGracefulExceptionAndLogFileDiagnostic(
+        string runtime, string expectedRuntime, bool includeCause)
     {
         InMemoryHostEventStream source = new();
         source.Write(new HostLogEntry(
@@ -484,18 +792,20 @@ public class StartCommandTests : IDisposable
             "RpcFunctionInvocationDispatcher",
             LogLevel.Error,
             default,
-            "Exceeded language worker restart retry count for runtime:node.",
+            "Exceeded language worker restart retry count for runtime:node. Host detail: https://feed.test/index?sig=host-log",
             Exception: null,
             new Dictionary<string, object?>
             {
                 [HostLogAttributeKeys.CliEventKind] = CliEventKinds.HostFailed,
-                [HostLogAttributeKeys.WorkerRuntime] = "node",
+                [HostLogAttributeKeys.WorkerRuntime] = runtime,
             })
         {
-            ExceptionDetails = new HostLogExceptionDetails(
-                "WorkerProcessExitException",
-                "node exited with code 1",
-                InnerException: new HostLogExceptionDetails("System.Exception", "boom,boom")),
+            ExceptionDetails = includeCause
+                ? new HostLogExceptionDetails(
+                    "WorkerProcessExitException",
+                    "node exited with code 1",
+                    InnerException: new HostLogExceptionDetails("System.Exception", "See https://user:password@feed.test/index?sig=secret"))
+                : null,
         });
         source.Complete();
         _initializationRunner.RunAsync(
@@ -512,10 +822,21 @@ public class StartCommandTests : IDisposable
         var root = Parser.CreateCommand(services);
 
         var config = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
-        var ex = (await FluentActions.Awaiting(() => root.Parse($"run \"{_tempDir}\" --format=plain").InvokeAsync(config))
+        string logPath = Path.Combine(_tempDir, "run.log");
+        var ex = (await FluentActions.Awaiting(() => root.Parse($"run \"{_tempDir}\" --format=plain --log-file \"{logPath}\"").InvokeAsync(config))
             .Should().ThrowAsync<GracefulException>()).Which;
-        ex.Message.Should().Contain("node worker failed");
-        ex.Message.Should().Contain("Cause: WorkerProcessExitException: node exited with code 1 ---> System.Exception: boom,boom");
+        string expectedMessage = $"The {expectedRuntime} worker failed and could not be restarted, so the host stopped.";
+        if (includeCause)
+        {
+            expectedMessage += " Cause: WorkerProcessExitException: node exited with code 1 ---> System.Exception: See https://feed.test/index";
+        }
+
+        ex.Message.Should().Be(expectedMessage);
+        using var reader = new StreamReader(File.Open(logPath, FileMode.Open, FileAccess.Read, FileShare.None));
+        string log = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
+        log.Should().Contain("Host detail: https://feed.test/index?sig=host-log");
+        string diagnostic = log.Split('\n').Should().ContainSingle(line => line.Contains("[error] Azure Functions CLI:", StringComparison.Ordinal)).Subject;
+        diagnostic.TrimEnd('\r').Should().Be($"[error] Azure Functions CLI: {expectedMessage}");
     }
 
     [Fact]
@@ -753,10 +1074,12 @@ public class StartCommandTests : IDisposable
         completed.ExitCode.Should().Be(0);
     }
 
-    [Fact]
-    public async Task StartCommand_ReturnsHostLifecycleExitCode()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(11)]
+    public async Task StartCommand_ReturnsHostLifecycleExitCodeAndLogsNonzeroExit(int hostExitCode)
     {
-        var source = new CompletedLifecycleEventStream(exitCode: 11);
+        var source = new CompletedLifecycleEventStream(hostExitCode);
         StartInitializationResult initializationResult = CreateInitializationResult(source);
         _initializationRunner.RunAsync(
                 Arg.Any<StartInitializationContext>(),
@@ -772,18 +1095,28 @@ public class StartCommandTests : IDisposable
             _shortcutLabels,
             _platform);
         var root = new RootCommand { cmd };
-        var result = root.Parse($"start \"{_tempDir}\" --format=plain");
+        string logPath = Path.Combine(_tempDir, "run.log");
+        var result = root.Parse($"start \"{_tempDir}\" --format=plain --log-file \"{logPath}\"");
 
         int exitCode = await result.InvokeAsync(
             new InvocationConfiguration { EnableDefaultExceptionHandler = false },
             TestContext.Current.CancellationToken);
 
-        exitCode.Should().Be(11);
+        exitCode.Should().Be(hostExitCode);
         TestFunctionsProject project = initializationResult.Project.Should().BeOfType<TestFunctionsProject>().Subject;
         FunctionsProjectHostRunCompletionContext completion = project.CompletionContexts.Should().ContainSingle().Subject;
         FunctionsProjectHostRunOutcome.Completed completed =
             completion.Outcome.Should().BeOfType<FunctionsProjectHostRunOutcome.Completed>().Subject;
-        completed.ExitCode.Should().Be(11);
+        completed.ExitCode.Should().Be(hostExitCode);
+        string[] log = await File.ReadAllLinesAsync(logPath, TestContext.Current.CancellationToken);
+        if (hostExitCode == 0)
+        {
+            log.Should().BeEmpty();
+        }
+        else
+        {
+            log.Should().Equal($"[error] Azure Functions CLI: The host exited with code {hostExitCode}.");
+        }
     }
 
     [Fact]

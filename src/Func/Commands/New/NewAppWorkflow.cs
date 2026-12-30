@@ -330,7 +330,7 @@ internal sealed class NewAppWorkflow(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _interaction.WriteError($"Couldn't create the project folder '{directory.FullName}': {ex.Message}");
+            _interaction.WriteError($"Couldn't create the project folder '{directory.FullName}': {DiagnosticUrlRedactor.RedactText(ex.Message)}");
             _interaction.WriteHint("Nothing was changed. Fix the problem, then run the same command again.");
             return false;
         }
@@ -394,7 +394,7 @@ internal sealed class NewAppWorkflow(
         ArgumentNullException.ThrowIfNull(resolution);
         ArgumentException.ThrowIfNullOrEmpty(failure);
 
-        _interaction.WriteError(failure);
+        _interaction.WriteError(DiagnosticUrlRedactor.RedactText(failure));
 
         if (resolution.Mode != NewAppMode.Create)
         {

@@ -4,10 +4,8 @@
 namespace Azure.Functions.Cli.Commands;
 
 /// <summary>
-/// Parser-independent description of an option accepted by a <see cref="FuncCommand"/>.
-/// Use <see cref="FuncCommandOption{T}"/> to declare options of a specific value type;
-/// instances are kept by reference (identity) and used as the lookup key when reading
-/// parsed values from <see cref="FuncCommandInvocationContext"/>.
+/// Describes an option declared by a workload command or contributor. Keep the typed
+/// descriptor instance to read its value from <see cref="IFuncCommandOptionValues"/>.
 /// </summary>
 public abstract class FuncCommandOption
 {
@@ -35,6 +33,8 @@ public abstract class FuncCommandOption
 
     /// <summary>Type-erased view of the value type carried by this option (used by the parser adapter to construct a typed parser option).</summary>
     public abstract Type ValueType { get; }
+
+    internal abstract bool DeclaresDefault { get; }
 }
 
 /// <summary>
@@ -45,7 +45,7 @@ public abstract class FuncCommandOption
 /// <see langword="int"/>, the unset case is <c>HasDefaultValue == false</c>,
 /// not <c>DefaultValue == 0</c>.
 /// </summary>
-/// <typeparam name="T">Value type read by <see cref="FuncCommandInvocationContext.GetValue{T}(FuncCommandOption{T})"/>.</typeparam>
+/// <typeparam name="T">Value type read by <see cref="IFuncCommandOptionValues.GetValue{T}"/>.</typeparam>
 public sealed class FuncCommandOption<T> : FuncCommandOption
 {
     /// <summary>Declares an option without a default value.</summary>
@@ -56,7 +56,10 @@ public sealed class FuncCommandOption<T> : FuncCommandOption
         DefaultValue = default!;
     }
 
-    /// <summary>Declares an option with an explicit default value.</summary>
+    /// <summary>
+    /// Declares a workload command option with an explicit default value.
+    /// Run option contributors must use the overload without a default.
+    /// </summary>
     public FuncCommandOption(string name, string? shortName, string description, T defaultValue)
         : base(name, shortName, description)
     {
@@ -77,4 +80,6 @@ public sealed class FuncCommandOption<T> : FuncCommandOption
     public T DefaultValue { get; }
 
     public override Type ValueType => typeof(T);
+
+    internal override bool DeclaresDefault => HasDefaultValue;
 }
