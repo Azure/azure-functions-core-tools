@@ -89,7 +89,9 @@ public sealed class PythonTemplateInitTests
     [InlineData(null, "uv", 0, true, false, null, "3.15")]
     [InlineData(null, "uv", 0, true, true, null, null)]
     [InlineData(null, "uv", -1, false, false, null, "3.15")]
-    [InlineData("pip", "pip", 0, false, false, null, "3.15")]
+    [InlineData("pip", "unsupported", 0, false, false, null, "3.15")]
+    [InlineData("pip", "pip", 0, false, false, null, null)]
+    [InlineData(null, "pip", 0, true, false, "poetry.lock", null)]
     [InlineData("uv", "uv", 0, true, false, null, "3.15")]
     [InlineData("uv", "uv", 0, true, false, null, null)]
     [InlineData("UV", "uv", 0, true, true, null, "3.15")]
@@ -99,8 +101,8 @@ public sealed class PythonTemplateInitTests
     [InlineData("uv", "conflict", 0, true, false, null, "3.15")]
     [InlineData(null, "uv", 0, true, false, "uv.lock", "3.15")]
     [InlineData(null, "conflict", 0, true, false, "pyproject.toml", "3.15")]
-    [InlineData("pip", "pip", 0, true, false, "uv.lock", "3.15")]
-    [InlineData(null, "pip", 0, true, false, "poetry.lock", "3.15")]
+    [InlineData("pip", "unsupported", 0, true, false, "uv.lock", "3.15")]
+    [InlineData(null, "unsupported", 0, true, false, "poetry.lock", "3.15")]
     [InlineData("uv", "uv", 0, true, false, "poetry.lock", "3.15")]
     [InlineData("uv", "uv", 0, true, false, "requirements.txt", "3.15")]
     public async Task Init_UsesShippedPythonTemplate(
@@ -158,13 +160,37 @@ public sealed class PythonTemplateInitTests
             int exit = await command.Parse(["new", .. selection, "--output", output, .. options, .. versionOption])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-            if (expected is "invalid" or "conflict")
+            if (expected is "invalid" or "conflict" or "unsupported")
             {
                 exit.Should().Be(1);
-                File.ReadAllText(Path.Combine(output, expected == "conflict" ? "pyproject.toml" : "sentinel.txt"))
-                    .Should().Be(evidence == "pyproject.toml" ? "[tool.uv]\n" : "preserve");
+                if (evidence is not null)
+                {
+                    File.ReadAllText(Path.Combine(output, evidence))
+                        .Should().Be(evidence == "pyproject.toml" ? "[tool.uv]\n" : "existing");
+                }
+
+                if (expected is "invalid" or "conflict")
+                {
+                    File.ReadAllText(Path.Combine(output, expected == "conflict" ? "pyproject.toml" : "sentinel.txt"))
+                        .Should().Be(evidence == "pyproject.toml" ? "[tool.uv]\n" : "preserve");
+                }
+
                 File.Exists(Path.Combine(output, ".func", "config.json")).Should().BeFalse();
                 runner!.ReceivedCalls().Should().BeEmpty();
+                if (expected == "unsupported")
+                {
+                    File.Exists(Path.Combine(output, "function_app.py")).Should().BeFalse();
+                    File.Exists(Path.Combine(output, "requirements.txt")).Should().BeFalse();
+                    File.Exists(Path.Combine(output, "pyproject.toml")).Should().BeFalse();
+                    File.Exists(Path.Combine(output, ".python-version")).Should().BeFalse();
+                    interaction.AllOutput.Should().Contain("--python-version").And.Contain("--package-manager uv")
+                        .And.Contain("omit '--python-version'");
+                    if (evidence is null)
+                    {
+                        Directory.Exists(output).Should().BeFalse();
+                    }
+                }
+
                 return;
             }
 
@@ -194,6 +220,96 @@ public sealed class PythonTemplateInitTests
                 File.Exists(Path.Combine(output, ".python-version")).Should().BeFalse();
                 runner!.ReceivedCalls().Should().BeEmpty();
             }
+        }
+        finally
+        {
+            (templaterFactory as IDisposable)?.Dispose();
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Init_ThirdPartyPythonTemplateWithPythonVersion_IsNotRequiredToWritePythonVersionFile()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-custom-python-{Guid.NewGuid():N}");
+        string output = Path.Combine(root, "Custom App");
+        string templateRoot = Path.Combine(root, "templates");
+        string templateConfig = Path.Combine(templateRoot, ".template.config");
+        TestInteractionService interaction = new();
+        RuntimeWorkloadInfo python = TestWorkloads.CreateInfo("Azure.Functions.Cli.Workloads.Python") with
+        {
+            Instance = new PythonWorkload(new StackDescriptor("python", "python", "Python")),
+            TemplateRoot = templateRoot,
+        };
+        IWorkloadProvider workloads = Substitute.For<IWorkloadProvider>();
+        workloads.GetRuntimeWorkloads().Returns([python]);
+        IFunctionsProjectResolver resolver = Substitute.For<IFunctionsProjectResolver>();
+        resolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
+            .Returns(ProjectResolutionResults.Unrecognized("no project"));
+        object? runner = null;
+        ITemplaterFactory? templaterFactory = null;
+        try
+        {
+            Directory.CreateDirectory(templateConfig);
+            File.WriteAllText(Path.Combine(templateConfig, "template.json"), """
+                {
+                  "identity": "Contoso.Functions.Python.Project",
+                  "name": "Contoso Python project",
+                  "description": "A third-party Python project.",
+                  "shortName": "contoso-python-project",
+                  "tags": {
+                    "language": "Python",
+                    "stack": "python",
+                    "type": "project"
+                  },
+                  "symbols": {
+                    "PythonVersion": {
+                      "type": "parameter",
+                      "datatype": "string",
+                      "replaces": "PythonVersionPlaceholder"
+                    }
+                  },
+                  "sources": [{ "source": "./", "target": "./" }],
+                  "primaryOutputs": [{ "path": "function_app.py" }]
+                }
+                """);
+            File.WriteAllText(Path.Combine(templateConfig, "func.host.json"), """
+                {
+                  "symbolInfo": {
+                    "PythonVersion": { "longName": "python-version" }
+                  }
+                }
+                """);
+            File.WriteAllText(Path.Combine(templateRoot, "function_app.py"), "app = 'PythonVersionPlaceholder'\n");
+            File.WriteAllText(Path.Combine(templateRoot, "pyproject.toml"), "requires-python = \">=PythonVersionPlaceholder\"\n");
+
+            FuncRootCommand command = TestParser.CreateRootWithWorkload(interaction, python, builder =>
+            {
+                python.Instance.Configure(builder);
+                Type runnerType = builder.Services.Single(service => service.ServiceType.Name == "IUvSyncRunner").ServiceType;
+                runner = Substitute.For([runnerType], []);
+                builder.Services.AddSingleton(runnerType, runner);
+                builder.Services.AddSingleton(workloads);
+                builder.Services.AddSingleton(resolver);
+                builder.Services.AddSingleton(new CliConfigurationPathsOptions(Path.Combine(root, "home")));
+                builder.Services.AddTemplating();
+                builder.Services.AddSingleton<ITemplaterFactory>(services =>
+                    templaterFactory = ActivatorUtilities.CreateInstance<TemplaterFactory>(services));
+            });
+
+            int exit = await command.Parse([
+                "new", "create", "contoso-python-project", "--output", output, "--non-interactive", "--python-version", "3.12",
+            ]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+            exit.Should().Be(0, interaction.AllOutput);
+            File.ReadAllText(Path.Combine(output, "function_app.py")).Should().Contain("3.12");
+            File.ReadAllText(Path.Combine(output, "pyproject.toml")).Should().Contain(">=3.12");
+            File.Exists(Path.Combine(output, ".python-version")).Should().BeFalse();
+            File.Exists(Path.Combine(output, ".func", "config.json")).Should().BeTrue();
+            runner!.ReceivedCalls().Should().BeEmpty();
         }
         finally
         {
