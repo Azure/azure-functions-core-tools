@@ -70,6 +70,8 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         Options.Add(StackOption);
     }
 
+    internal override bool WritesJsonOutput(ParseResult parseResult) => UsesJsonFormat(parseResult, FormatOption);
+
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         string? query = parseResult.GetValue(QueryArgument);
