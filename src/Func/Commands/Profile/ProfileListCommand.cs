@@ -42,6 +42,8 @@ internal sealed class ProfileListCommand : FuncCliCommand
         Options.Add(FormatOption);
     }
 
+    internal override bool WritesJsonOutput(ParseResult parseResult) => UsesJsonFormat(parseResult, FormatOption);
+
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;

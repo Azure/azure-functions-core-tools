@@ -106,6 +106,16 @@ internal abstract class FuncCliCommand : Command
         return Task.FromResult(0);
     }
 
+    protected static bool UsesJsonFormat<TFormat>(ParseResult parseResult, Option<TFormat> formatOption)
+        where TFormat : struct, Enum
+    {
+        ArgumentNullException.ThrowIfNull(parseResult);
+        OptionResult? format = parseResult.GetResult(formatOption);
+        // Avoid changing parser errors or preempting help/version actions for malformed options.
+        return format is not null && !format.Errors.Any() && format.Tokens.Count == 1
+            && string.Equals(format.Tokens[0].Value, "json", StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static bool UsesJsonFormat(ParseResult parseResult, Option<string?> formatOption)
         => parseResult.GetResult(formatOption) is { } format && CanReadValue(format)
             && string.Equals(format.GetValueOrDefault<string?>()?.Trim(), "json", StringComparison.OrdinalIgnoreCase);

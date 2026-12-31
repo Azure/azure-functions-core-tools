@@ -48,6 +48,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         Options.Add(FormatOption);
     }
 
+    internal override bool WritesJsonOutput(ParseResult parseResult) => UsesJsonFormat(parseResult, FormatOption);
+
     internal override WorkloadRequirement GetWorkloadRequirement(ParseResult parseResult) => WorkloadRequirement.IfInstalled;
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
