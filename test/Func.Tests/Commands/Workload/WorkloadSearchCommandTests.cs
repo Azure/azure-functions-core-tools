@@ -211,8 +211,10 @@ public class WorkloadSearchCommandTests
         _interaction.Lines.Should().Contain(l => l.StartsWith("Package ID:") && l.EndsWith("pkg.20"));
     }
 
-    [Fact]
-    public async Task Search_ForwardsQuerySourceAndPrerelease()
+    [Theory]
+    [InlineData("python")]
+    [InlineData("title:.NET")]
+    public async Task Search_ForwardsQuerySourceAndPrerelease(string query)
     {
         CatalogSearchQuery? captured = null;
         _catalog.SearchVersionsAsync(Arg.Do<CatalogSearchQuery>(q => captured = q), Arg.Any<CancellationToken>())
@@ -221,16 +223,47 @@ public class WorkloadSearchCommandTests
         var cmd = new WorkloadSearchCommand(_interaction, _catalog, _testCatalogOptions);
         int exit = await InvokeAsync(
             cmd,
-            "python",
+            query,
             "--source", "https://example/v3/index.json",
             "--prerelease");
 
         exit.Should().Be(0);
         captured.Should().NotBeNull();
-        captured!.Filter.Should().Be("python");
+        captured!.Filter.Should().Be(query);
         captured.IncludePrerelease.Should().BeTrue();
         captured.Source.Should().Be("https://example/v3/index.json");
         captured.Take.Should().Be(20);
+    }
+
+    [Theory]
+    [InlineData(".NET")]
+    [InlineData(".net")]
+    [InlineData("dotnet")]
+    public async Task Search_DotNetAlias_FindsDotNetStack(string query)
+    {
+        CatalogSearchResult dotnetStack = new(
+            "Azure.Functions.Cli.Workloads.DotNet",
+            NuGetVersion.Parse("1.0.0"),
+            Title: ".NET",
+            Description: "The .NET stack",
+            Aliases: ["dotnet"],
+            Source: _stubSource) { Stack = new("dotnet", "dotnet-isolated", ".NET") };
+
+        _catalog.SearchVersionsAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                CatalogSearchQuery searchQuery = callInfo.Arg<CatalogSearchQuery>();
+                IReadOnlyList<CatalogSearchResult> results = searchQuery.Filter == "dotnet" ? [dotnetStack] : [];
+                return Task.FromResult(results);
+            });
+
+        var cmd = new WorkloadSearchCommand(_interaction, _catalog, _testCatalogOptions);
+        int exit = await InvokeAsync(cmd, query, "--stack", "--format", "json");
+
+        exit.Should().Be(0);
+        string jsonLine = _interaction.Lines.Single(l => l.StartsWith("JSON:"));
+        jsonLine.Should().Contain("\"packageId\":\"Azure.Functions.Cli.Workloads.DotNet\"");
+        jsonLine.Should().Contain("\"latestVersion\":\"1.0.0\"");
     }
 
     [Fact]

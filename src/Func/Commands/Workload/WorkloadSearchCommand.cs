@@ -87,7 +87,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
 
         CatalogSearchQuery searchQuery = new()
         {
-            Filter = query,
+            Filter = string.Equals(query, ".NET", StringComparison.OrdinalIgnoreCase) ? "dotnet" : query,
             IncludePrerelease = effectivePrerelease,
             Take = PageSize,
             Source = source,
